@@ -4,6 +4,7 @@ use std::env::args;
 use std::fs::read_to_string;
 use std::io::Result;
 
+mod asm;
 mod ast;
 
 // 引用 lalrpop 生成的解析器
@@ -31,14 +32,18 @@ fn main() -> Result<()> {
     // 解析为Koopa IR
     let prog = ast.dump();
 
-    // 解析为文本格式IR
-    let mut g = KoopaGenerator::new(Vec::new());
-    g.generate_on(&prog).unwrap();
-    let text_form_ir = std::str::from_utf8(&g.writer()).unwrap().to_string();
-    println!("{}", text_form_ir);
-
     // 输出到文件
+    let text_form_ir = parse_ir(&prog);
     std::fs::write(output, text_form_ir)?;
 
     Ok(())
+}
+
+/// 解析为文本格式IR
+fn parse_ir(prog: &koopa::ir::Program) -> String {
+    let mut g = KoopaGenerator::new(Vec::new());
+    g.generate_on(prog).unwrap();
+    let text_form_ir = std::str::from_utf8(&g.writer()).unwrap().to_string();
+    println!("{}", text_form_ir);
+    text_form_ir
 }
