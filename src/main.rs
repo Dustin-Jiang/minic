@@ -1,3 +1,4 @@
+use asm::GenerateAsm;
 use koopa::back::KoopaGenerator;
 use lalrpop_util::lalrpop_mod;
 use std::env::args;
@@ -32,10 +33,27 @@ fn main() -> Result<()> {
     // 解析为Koopa IR
     let prog = ast.dump();
 
-    // 输出到文件
-    let text_form_ir = parse_ir(&prog);
-    std::fs::write(output, text_form_ir)?;
+    match mode.as_str() {
+        "-koopa" => output_ir(&prog, &output)?,
+        "-riscv" => output_asm(&prog, &output)?,
+        _ => panic!("Unknown mode: {}", mode),
+    }
 
+    Ok(())
+}
+
+fn output_ir(prog: &koopa::ir::Program, output: &str) -> Result<()> {
+    // 输出到文件
+    let ir_text = parse_ir(&prog);
+    std::fs::write(output, ir_text)?;
+    Ok(())
+}
+
+fn output_asm(prog: &koopa::ir::Program, output: &str) -> Result<()> {
+    let mut asm = String::new();
+    prog.generate(&mut asm, None);
+    println!("{}", asm);
+    std::fs::write(output, asm)?;
     Ok(())
 }
 
