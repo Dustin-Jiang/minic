@@ -1,4 +1,4 @@
-use crate::ast::{Block, CompUnit, FuncDef, FuncType, Stmt};
+use crate::ast::{Block, CompUnit, FuncDef, FuncType, Stmt, Exp, PrimaryExp, UnaryExp, UnaryOp};
 
 // lalrpop 里的约定
 grammar;
@@ -28,9 +28,34 @@ FuncType: FuncType = "int" => FuncType::Int;
 
 Block: Block = "{" <stmt: Stmt> "}" => Block { <> };
 
-Stmt: Stmt = "return" <num: Number> ";" => Stmt { <> };
+Stmt: Stmt = "return" <exp: Exp> ";" => Stmt { <> };
 
-Number: i32 = <num: IntConst> => <>;
+Exp: Exp = <unaryExp: UnaryExp> => Exp::Unary(<>);
+
+PrimaryExp: PrimaryExp = {
+  "(" <exp: Exp> ")" => PrimaryExp::Exp(<>),
+  <number: Number> => PrimaryExp::Number(<>),
+}
+
+UnaryExp: UnaryExp = {
+  <primaryExp: PrimaryExp> => UnaryExp::Primary(Box::new(<>)),
+  "+" <unaryExp: UnaryExp> => UnaryExp::Unary(
+    UnaryOp::Plus,
+    Box::new(<>) ,
+  ),
+  "-" <unaryExp: UnaryExp> => UnaryExp::Unary(
+    UnaryOp::Minus,
+    Box::new(<>) ,
+  ),
+  "!" <unaryExp: UnaryExp> => UnaryExp::Unary(
+    UnaryOp::Not,
+    Box::new(<>) ,
+  ),
+}
+
+Number: i32 = {
+  <num: IntConst> => <>,
+}
 
 // 如果匹配到标识符, 就返回这个字符串
 // 一对尖括号在此处指代的是正则表达式匹配到的字符串 (&str)
