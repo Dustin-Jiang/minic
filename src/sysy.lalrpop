@@ -30,7 +30,7 @@ Block: Block = "{" <stmt: Stmt> "}" => Block { <> };
 
 Stmt: Stmt = "return" <exp: Exp> ";" => Stmt { <> };
 
-Exp: Exp = <addExp: AddExp> => Exp::Add(<>);
+Exp: Exp = <lorExp: LOrExp> => Exp::LOr(<>);
 
 PrimaryExp: PrimaryExp = {
   "(" <exp: Exp> ")" => PrimaryExp::Exp(<>),
@@ -84,6 +84,60 @@ AddExp: AddExp = {
     Box::new(rhs),
   ),
   <mulExp: MulExp> => AddExp::MulExp(Box::new(<>)),
+}
+
+RelExp: RelExp = {
+  <lhs: RelExp> "<" <rhs: AddExp> => RelExp::RelExp(
+    Box::new(lhs),
+    RelOp::Lt,
+    Box::new(rhs),
+  ),
+  <lhs: RelExp> ">" <rhs: AddExp> => RelExp::RelExp(
+    Box::new(lhs),
+    RelOp::Gt,
+    Box::new(rhs),
+  ),
+  <lhs: RelExp> "<=" <rhs: AddExp> => RelExp::RelExp(
+    Box::new(lhs),
+    RelOp::Le,
+    Box::new(rhs),
+  ),
+  <lhs: RelExp> ">=" <rhs: AddExp> => RelExp::RelExp(
+    Box::new(lhs),
+    RelOp::Ge,
+    Box::new(rhs),
+  ),
+  <addExp: AddExp> => RelExp::AddExp(Box::new(<>)),
+}
+
+EqExp: EqExp = {
+  <lhs: EqExp> "==" <rhs: RelExp> => EqExp::EqExp(
+    Box::new(lhs),
+    EqOp::Eq,
+    Box::new(rhs),
+  ),
+  <lhs: EqExp> "!=" <rhs: RelExp> => EqExp::EqExp(
+    Box::new(lhs),
+    EqOp::Neq,
+    Box::new(rhs),
+  ),
+  <relExp: RelExp> => EqExp::RelExp(Box::new(<>)),
+}
+
+LAndExp: LAndExp = {
+  <lhs: LAndExp> "&&" <rhs: EqExp> => LAndExp::LAndExp(
+    Box::new(lhs),
+    Box::new(rhs),
+  ),
+  <eqExp: EqExp> => LAndExp::EqExp(Box::new(<>)),
+}
+
+LOrExp: LOrExp = {
+  <lhs: LOrExp> "||" <rhs: LAndExp> => LOrExp::LOrExp(
+    Box::new(lhs),
+    Box::new(rhs),
+  ),
+  <lAndExp: LAndExp> => LOrExp::LAndExp(Box::new(<>)),
 }
 
 Number: i32 = {

@@ -21,7 +21,7 @@ impl GenerateAsm for FunctionData {
         let name = self.name().trim_start_matches('@').trim_start_matches('%');
         asm.push_str(&format!("  .global {}\n", name));
         asm.push_str(&format!("{}:\n", name));
-        for (&bb, node) in self.layout().bbs() {
+        for (_, node) in self.layout().bbs() {
             for &inst in node.insts().keys() {
                 let data = self.dfg().value(inst);
                 if data.used_by().is_empty() {
@@ -51,7 +51,7 @@ impl GenerateAsm for ValueData {
                     }
                     let location = format!("t{}", *reg);
                     asm.push_str(&format!("  li {}, {}\n", location, i.value()));
-                    *reg += 1;
+                    *reg = (*reg + 1) % 7;
                     return location;
                 }
                 ValueKind::Binary(exp) => exp.generate(asm, Some(fn_data), reg),
@@ -76,27 +76,59 @@ impl GenerateAsm for koopa::ir::values::Binary {
                 match self.op() {
                     BinaryOp::Add => {
                         asm.push_str(&format!("  add {}, {}, {}\n", location, lhsr, rhsr));
-                        *reg += 1;
+                        *reg = (*reg + 1) % 7;
                     }
                     BinaryOp::Sub => {
                         asm.push_str(&format!("  sub {}, {}, {}\n", location, lhsr, rhsr));
-                        *reg += 1;
+                        *reg = (*reg + 1) % 7;
                     }
                     BinaryOp::Mul => {
                         asm.push_str(&format!("  mul {}, {}, {}\n", location, lhsr, rhsr));
-                        *reg += 1;
+                        *reg = (*reg + 1) % 7;
                     }
                     BinaryOp::Div => {
                         asm.push_str(&format!("  div {}, {}, {}\n", location, lhsr, rhsr));
-                        *reg += 1;
+                        *reg = (*reg + 1) % 7;
                     }
                     BinaryOp::Mod => {
                         asm.push_str(&format!("  rem {}, {}, {}\n", location, lhsr, rhsr));
-                        *reg += 1;
+                        *reg = (*reg + 1) % 7;
                     }
                     BinaryOp::Eq => {
                         asm.push_str(&format!("  xor {}, {}, {}\n", location, lhsr, rhsr));
                         asm.push_str(&format!("  seqz {}, {}\n", location, location));
+                        *reg = (*reg + 1) % 7;
+                    }
+                    BinaryOp::NotEq => {
+                        asm.push_str(&format!("  xor {}, {}, {}\n", location, lhsr, rhsr));
+                        asm.push_str(&format!("  snez {}, {}\n", location, location));
+                        *reg = (*reg + 1) % 7;
+                    }
+                    BinaryOp::Ge => {
+                        asm.push_str(&format!("  slt {}, {}, {}\n", location, lhsr, rhsr));
+                        asm.push_str(&format!("  xori {}, {}, 1\n", location, location));
+                        *reg = (*reg + 1) % 7;
+                    }
+                    BinaryOp::Gt => {
+                        asm.push_str(&format!("  sgt {}, {}, {}\n", location, lhsr, rhsr));
+                        *reg = (*reg + 1) % 7;
+                    }
+                    BinaryOp::Le => {
+                        asm.push_str(&format!("  slt {}, {}, {}\n", location, rhsr, lhsr));
+                        asm.push_str(&format!("  xori {}, {}, 1\n", location, location));
+                        *reg = (*reg + 1) % 7;
+                    }
+                    BinaryOp::Lt => {
+                        asm.push_str(&format!("  slt {}, {}, {}\n", location, lhsr, rhsr));
+                        *reg = (*reg + 1) % 7;
+                    }
+                    BinaryOp::And => {
+                        asm.push_str(&format!("  and {}, {}, {}\n", location, lhsr, rhsr));
+                        *reg = (*reg + 1) % 7;
+                    }
+                    BinaryOp::Or => {
+                        asm.push_str(&format!("  or {}, {}, {}\n", location, lhsr, rhsr));
+                        *reg = (*reg + 1) % 7;
                     }
                     _ => unreachable!(),
                 }

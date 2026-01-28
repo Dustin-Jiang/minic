@@ -76,13 +76,13 @@ impl Stmt {
 
 #[derive(Debug)]
 pub enum Exp {
-    Add(AddExp),
+    LOr(LOrExp),
 }
 
 impl Exp {
     pub fn dump(&self, func: &mut FunctionData, instrs: &mut Vec<Value>) -> Value {
         match self {
-            Exp::Add(add) => add.dump(func, instrs),
+            Exp::LOr(lor) => lor.dump(func, instrs),
         }
     }
 }
@@ -210,4 +210,132 @@ impl AddExp {
 pub enum AddOp {
     Plus,
     Minus,
+}
+
+#[derive(Debug)]
+pub enum RelExp {
+    AddExp(Box<AddExp>),
+    RelExp(Box<RelExp>, RelOp, Box<AddExp>),
+}
+
+impl RelExp {
+    pub fn dump(&self, func: &mut FunctionData, instrs: &mut Vec<Value>) -> Value {
+        match self {
+            RelExp::AddExp(add) => add.dump(func, instrs),
+            RelExp::RelExp(left, op, right) => {
+                let lhs = left.dump(func, instrs);
+                let rhs = right.dump(func, instrs);
+                let rel_value = match op {
+                    RelOp::Lt => func.dfg_mut().new_value().binary(BinaryOp::Lt, lhs, rhs),
+                    RelOp::Gt => func.dfg_mut().new_value().binary(BinaryOp::Gt, lhs, rhs),
+                    RelOp::Le => func.dfg_mut().new_value().binary(BinaryOp::Le, lhs, rhs),
+                    RelOp::Ge => func.dfg_mut().new_value().binary(BinaryOp::Ge, lhs, rhs),
+                };
+                instrs.push(rel_value);
+                rel_value
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum RelOp {
+    Lt,
+    Gt,
+    Le,
+    Ge,
+}
+
+#[derive(Debug)]
+pub enum EqExp {
+    RelExp(Box<RelExp>),
+    EqExp(Box<EqExp>, EqOp, Box<RelExp>),
+}
+
+impl EqExp {
+    pub fn dump(&self, func: &mut FunctionData, instrs: &mut Vec<Value>) -> Value {
+        match self {
+            EqExp::RelExp(rel) => rel.dump(func, instrs),
+            EqExp::EqExp(left, op, right) => {
+                let lhs = left.dump(func, instrs);
+                let rhs = right.dump(func, instrs);
+                let eq_value = match op {
+                    EqOp::Eq => func.dfg_mut().new_value().binary(BinaryOp::Eq, lhs, rhs),
+                    EqOp::Neq => func.dfg_mut().new_value().binary(BinaryOp::NotEq, lhs, rhs),
+                };
+                instrs.push(eq_value);
+                eq_value
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum EqOp {
+    Eq,
+    Neq,
+}
+
+#[derive(Debug)]
+pub enum LAndExp {
+    EqExp(Box<EqExp>),
+    LAndExp(Box<LAndExp>, Box<EqExp>),
+}
+
+impl LAndExp {
+    pub fn dump(&self, func: &mut FunctionData, instrs: &mut Vec<Value>) -> Value {
+        match self {
+            LAndExp::EqExp(eq) => eq.dump(func, instrs),
+            LAndExp::LAndExp(left, right) => {
+                let lhs = left.dump(func, instrs);
+                let rhs = right.dump(func, instrs);
+
+                let zero = func.dfg_mut().new_value().integer(0);
+                let left = func
+                    .dfg_mut()
+                    .new_value()
+                    .binary(BinaryOp::NotEq, lhs, zero);
+                instrs.push(left);
+                let right = func
+                    .dfg_mut()
+                    .new_value()
+                    .binary(BinaryOp::NotEq, rhs, zero);
+                instrs.push(right);
+
+                let land_value = func
+                    .dfg_mut()
+                    .new_value()
+                    .binary(BinaryOp::And, left, right);
+                instrs.push(land_value);
+                land_value
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum LOrExp {
+    LAndExp(Box<LAndExp>),
+    LOrExp(Box<LOrExp>, Box<LAndExp>),
+}
+
+impl LOrExp {
+    pub fn dump(&self, func: &mut FunctionData, instrs: &mut Vec<Value>) -> Value {
+        match self {
+            LOrExp::LAndExp(land) => land.dump(func, instrs),
+            LOrExp::LOrExp(left, right) => {
+                let lhs = left.dump(func, instrs);
+                let rhs = right.dump(func, instrs);
+                let lor_value = func.dfg_mut().new_value().binary(BinaryOp::Or, lhs, rhs);
+                instrs.push(lor_value);
+                let zero = func.dfg_mut().new_value().integer(0);
+                let result = func
+                    .dfg_mut()
+                    .new_value()
+                    .binary(BinaryOp::NotEq, lor_value, zero);
+                instrs.push(result);
+                result
+            }
+        }
+    }
 }
