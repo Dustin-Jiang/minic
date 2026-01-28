@@ -51,7 +51,7 @@ fn output_ir(prog: &koopa::ir::Program, output: &str) -> Result<()> {
 
 fn output_asm(prog: &koopa::ir::Program, output: &str) -> Result<()> {
     let mut asm = String::new();
-    prog.generate(&mut asm, None);
+    prog.generate(&mut asm, None, &mut 0);
     println!("{}", asm);
     std::fs::write(output, asm)?;
     Ok(())
