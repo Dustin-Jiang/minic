@@ -82,6 +82,18 @@ impl GenerateAsm for koopa::ir::values::Binary {
                         asm.push_str(&format!("  sub {}, {}, {}\n", location, lhsr, rhsr));
                         *reg += 1;
                     }
+                    BinaryOp::Mul => {
+                        asm.push_str(&format!("  mul {}, {}, {}\n", location, lhsr, rhsr));
+                        *reg += 1;
+                    }
+                    BinaryOp::Div => {
+                        asm.push_str(&format!("  div {}, {}, {}\n", location, lhsr, rhsr));
+                        *reg += 1;
+                    }
+                    BinaryOp::Mod => {
+                        asm.push_str(&format!("  rem {}, {}, {}\n", location, lhsr, rhsr));
+                        *reg += 1;
+                    }
                     BinaryOp::Eq => {
                         asm.push_str(&format!("  xor {}, {}, {}\n", location, lhsr, rhsr));
                         asm.push_str(&format!("  seqz {}, {}\n", location, location));

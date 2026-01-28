@@ -76,13 +76,13 @@ impl Stmt {
 
 #[derive(Debug)]
 pub enum Exp {
-    Unary(UnaryExp),
+    Add(AddExp),
 }
 
 impl Exp {
     pub fn dump(&self, func: &mut FunctionData, instrs: &mut Vec<Value>) -> Value {
         match self {
-            Exp::Unary(unary) => unary.dump(func, instrs),
+            Exp::Add(add) => add.dump(func, instrs),
         }
     }
 }
@@ -148,4 +148,66 @@ impl UnaryExp {
             }
         }
     }
+}
+
+#[derive(Debug)]
+pub enum MulExp {
+    UnaryExp(Box<UnaryExp>),
+    MulExp(Box<MulExp>, MulOp, Box<UnaryExp>),
+}
+
+impl MulExp {
+    pub fn dump(&self, func: &mut FunctionData, instrs: &mut Vec<Value>) -> Value {
+        match self {
+            MulExp::UnaryExp(unary) => unary.dump(func, instrs),
+            MulExp::MulExp(left, op, right) => {
+                let lhs = left.dump(func, instrs);
+                let rhs = right.dump(func, instrs);
+                let mul_value = match op {
+                    MulOp::Mul => func.dfg_mut().new_value().binary(BinaryOp::Mul, lhs, rhs),
+                    MulOp::Div => func.dfg_mut().new_value().binary(BinaryOp::Div, lhs, rhs),
+                    MulOp::Mod => func.dfg_mut().new_value().binary(BinaryOp::Mod, lhs, rhs),
+                };
+                instrs.push(mul_value);
+                mul_value
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum MulOp {
+    Mul,
+    Div,
+    Mod,
+}
+
+#[derive(Debug)]
+pub enum AddExp {
+    MulExp(Box<MulExp>),
+    AddExp(Box<AddExp>, AddOp, Box<MulExp>),
+}
+
+impl AddExp {
+    pub fn dump(&self, func: &mut FunctionData, instrs: &mut Vec<Value>) -> Value {
+        match self {
+            AddExp::MulExp(mul) => mul.dump(func, instrs),
+            AddExp::AddExp(left, op, right) => {
+                let lhs = left.dump(func, instrs);
+                let rhs = right.dump(func, instrs);
+                let add_value = match op {
+                    AddOp::Plus => func.dfg_mut().new_value().binary(BinaryOp::Add, lhs, rhs),
+                    AddOp::Minus => func.dfg_mut().new_value().binary(BinaryOp::Sub, lhs, rhs),
+                };
+                instrs.push(add_value);
+                add_value
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum AddOp {
+    Plus,
+    Minus,
 }

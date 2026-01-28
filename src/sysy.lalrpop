@@ -1,4 +1,4 @@
-use crate::ast::{Block, CompUnit, FuncDef, FuncType, Stmt, Exp, PrimaryExp, UnaryExp, UnaryOp};
+use crate::ast::*;
 
 // lalrpop 里的约定
 grammar;
@@ -30,7 +30,7 @@ Block: Block = "{" <stmt: Stmt> "}" => Block { <> };
 
 Stmt: Stmt = "return" <exp: Exp> ";" => Stmt { <> };
 
-Exp: Exp = <unaryExp: UnaryExp> => Exp::Unary(<>);
+Exp: Exp = <addExp: AddExp> => Exp::Add(<>);
 
 PrimaryExp: PrimaryExp = {
   "(" <exp: Exp> ")" => PrimaryExp::Exp(<>),
@@ -51,6 +51,39 @@ UnaryExp: UnaryExp = {
     UnaryOp::Not,
     Box::new(<>) ,
   ),
+}
+
+MulExp: MulExp = {
+  <lhs: MulExp> "*" <rhs: UnaryExp> => MulExp::MulExp(
+    Box::new(lhs),
+    MulOp::Mul,
+    Box::new(rhs),
+  ),
+  <lhs: MulExp> "/" <rhs: UnaryExp> => MulExp::MulExp(
+    Box::new(lhs),
+    MulOp::Div,
+    Box::new(rhs),
+  ),
+  <lhs: MulExp> "%" <rhs: UnaryExp> => MulExp::MulExp(
+    Box::new(lhs),
+    MulOp::Mod,
+    Box::new(rhs),
+  ),
+  <unaryExp: UnaryExp> => MulExp::UnaryExp(Box::new(<>)),
+}
+
+AddExp: AddExp = {
+  <lhs: AddExp> "+" <rhs: MulExp> => AddExp::AddExp(
+    Box::new(lhs),
+    AddOp::Plus,
+    Box::new(rhs),
+  ),
+  <lhs: AddExp> "-" <rhs: MulExp> => AddExp::AddExp(
+    Box::new(lhs),
+    AddOp::Minus,
+    Box::new(rhs),
+  ),
+  <mulExp: MulExp> => AddExp::MulExp(Box::new(<>)),
 }
 
 Number: i32 = {
