@@ -1,4 +1,6 @@
 use crate::ast::*;
+use crate::ast::exp::*;
+use crate::ast::variable::*;
 
 // lalrpop 里的约定
 grammar;
@@ -26,7 +28,27 @@ FuncDef: FuncDef = {
 
 FuncType: FuncType = "int" => FuncType::Int;
 
-Block: Block = "{" <stmt: Stmt> "}" => Block { <> };
+Block: Block = "{" <items: BlockItem*> "}" => Block { items };
+
+BlockItem: BlockItem = {
+  <decl: Decl> => BlockItem::Decl(<>),
+  <stmt: Stmt> => BlockItem::Stmt(<>),
+}
+
+Decl: Decl = ConstDecl => Decl::ConstDecl(<>);
+
+LVal: LVal = <ident: Ident> => LVal::Ident(<>);
+
+ConstDecl: ConstDecl = "const" <btype: BType> <const_defs: Comma<ConstDef>> ";" => ConstDecl { <> };
+
+ConstDef: ConstDef = <ident: Ident> "=" <const_init_val: ConstInitVal> => ConstDef {
+  ident: ident,
+  const_init_val: const_init_val,
+};
+
+ConstInitVal: ConstInitVal = <const_exp: ConstExp> => ConstInitVal::ConstExp(<>);
+
+ConstExp: ConstExp = <exp: Exp> => ConstExp::Exp(<>);
 
 Stmt: Stmt = "return" <exp: Exp> ";" => Stmt { <> };
 
@@ -34,6 +56,7 @@ Exp: Exp = <lorExp: LOrExp> => Exp::LOr(<>);
 
 PrimaryExp: PrimaryExp = {
   "(" <exp: Exp> ")" => PrimaryExp::Exp(<>),
+  <lval: LVal> => PrimaryExp::LVal(<>),
   <number: Number> => PrimaryExp::Number(<>),
 }
 
@@ -140,6 +163,10 @@ LOrExp: LOrExp = {
   <lAndExp: LAndExp> => LOrExp::LAndExp(Box::new(<>)),
 }
 
+// 一些类型的定义
+
+BType: BType = "int" => BType::Int;
+
 Number: i32 = {
   <num: IntConst> => <>,
 }
@@ -155,3 +182,13 @@ IntConst: i32 = {
   r"0[0-7]*" => i32::from_str_radix(<>, 8).unwrap(),
   r"0[xX][0-9a-fA-F]+" => i32::from_str_radix(&<>[2..], 16).unwrap(),
 }
+
+Comma<T>: Vec<T> = {
+  <mut v:(<T> ",")*> <e:T?> => match e {
+    None => v,
+    Some(e) => {
+      v.push(e);
+      v
+    }
+  }
+};
