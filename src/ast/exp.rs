@@ -1,8 +1,7 @@
 use koopa::ir::builder_traits::*;
 use koopa::ir::*;
-use std::collections::HashMap;
 
-use crate::ast::Symbol;
+use crate::ast::symbol::*;
 use crate::ast::variable::LVal;
 
 #[derive(Debug)]
@@ -15,7 +14,7 @@ impl Exp {
         &self,
         func: &mut FunctionData,
         instrs: &mut Vec<Value>,
-        decls: &HashMap<String, Symbol>,
+        decls: &SymbolMap,
     ) -> Value {
         match self {
             Exp::LOr(lor) => lor.dump(func, instrs, decls),
@@ -35,7 +34,7 @@ impl PrimaryExp {
         &self,
         func: &mut FunctionData,
         instrs: &mut Vec<Value>,
-        decls: &HashMap<String, Symbol>,
+        decls: &SymbolMap,
     ) -> Value {
         match self {
             PrimaryExp::Number(num) => {
@@ -44,8 +43,8 @@ impl PrimaryExp {
             }
             PrimaryExp::LVal(lval) => match lval {
                 LVal::Ident(name) => {
-                    if decls.contains_key(name) {
-                        match decls.get(name).unwrap() {
+                    if let Some(symbol) = decls.get(name) {
+                        match symbol {
                             Symbol::Const(c) => return func.dfg_mut().new_value().integer(*c),
                             Symbol::Var(v) => {
                                 let load = func.dfg_mut().new_value().load(*v);
@@ -81,7 +80,7 @@ impl UnaryExp {
         &self,
         func: &mut FunctionData,
         instrs: &mut Vec<Value>,
-        decls: &HashMap<String, Symbol>,
+        decls: &SymbolMap,
     ) -> Value {
         match self {
             UnaryExp::Primary(primary) => primary.dump(func, instrs, decls),
@@ -124,7 +123,7 @@ impl MulExp {
         &self,
         func: &mut FunctionData,
         instrs: &mut Vec<Value>,
-        decls: &HashMap<String, Symbol>,
+        decls: &SymbolMap,
     ) -> Value {
         match self {
             MulExp::UnaryExp(unary) => unary.dump(func, instrs, decls),
@@ -161,7 +160,7 @@ impl AddExp {
         &self,
         func: &mut FunctionData,
         instrs: &mut Vec<Value>,
-        decls: &HashMap<String, Symbol>,
+        decls: &SymbolMap,
     ) -> Value {
         match self {
             AddExp::MulExp(mul) => mul.dump(func, instrs, decls),
@@ -196,7 +195,7 @@ impl RelExp {
         &self,
         func: &mut FunctionData,
         instrs: &mut Vec<Value>,
-        decls: &HashMap<String, Symbol>,
+        decls: &SymbolMap,
     ) -> Value {
         match self {
             RelExp::AddExp(add) => add.dump(func, instrs, decls),
@@ -235,7 +234,7 @@ impl EqExp {
         &self,
         func: &mut FunctionData,
         instrs: &mut Vec<Value>,
-        decls: &HashMap<String, Symbol>,
+        decls: &SymbolMap,
     ) -> Value {
         match self {
             EqExp::RelExp(rel) => rel.dump(func, instrs, decls),
@@ -270,7 +269,7 @@ impl LAndExp {
         &self,
         func: &mut FunctionData,
         instrs: &mut Vec<Value>,
-        decls: &HashMap<String, Symbol>,
+        decls: &SymbolMap,
     ) -> Value {
         match self {
             LAndExp::EqExp(eq) => eq.dump(func, instrs, decls),
@@ -312,7 +311,7 @@ impl LOrExp {
         &self,
         func: &mut FunctionData,
         instrs: &mut Vec<Value>,
-        decls: &HashMap<String, Symbol>,
+        decls: &SymbolMap,
     ) -> Value {
         match self {
             LOrExp::LAndExp(land) => land.dump(func, instrs, decls),
@@ -339,11 +338,11 @@ pub enum ConstExp {
 }
 
 pub trait ConstEval {
-    fn eval(&self, decls: &HashMap<String, Symbol>) -> i32;
+    fn eval(&self, decls: &SymbolMap) -> i32;
 }
 
 impl ConstEval for ConstExp {
-    fn eval(&self, decls: &HashMap<String, Symbol>) -> i32 {
+    fn eval(&self, decls: &SymbolMap) -> i32 {
         match self {
             ConstExp::Exp(exp) => exp.eval(decls),
         }
@@ -351,7 +350,7 @@ impl ConstEval for ConstExp {
 }
 
 impl ConstEval for Exp {
-    fn eval(&self, decls: &HashMap<String, Symbol>) -> i32 {
+    fn eval(&self, decls: &SymbolMap) -> i32 {
         match self {
             Exp::LOr(lor) => lor.eval(decls),
         }
@@ -359,7 +358,7 @@ impl ConstEval for Exp {
 }
 
 impl ConstEval for LOrExp {
-    fn eval(&self, decls: &HashMap<String, Symbol>) -> i32 {
+    fn eval(&self, decls: &SymbolMap) -> i32 {
         match self {
             LOrExp::LAndExp(land) => land.eval(decls),
             LOrExp::LOrExp(left, right) => {
@@ -372,7 +371,7 @@ impl ConstEval for LOrExp {
 }
 
 impl ConstEval for LAndExp {
-    fn eval(&self, decls: &HashMap<String, Symbol>) -> i32 {
+    fn eval(&self, decls: &SymbolMap) -> i32 {
         match self {
             LAndExp::EqExp(exp) => exp.eval(decls),
             LAndExp::LAndExp(left, right) => {
@@ -385,7 +384,7 @@ impl ConstEval for LAndExp {
 }
 
 impl ConstEval for EqExp {
-    fn eval(&self, decls: &HashMap<String, Symbol>) -> i32 {
+    fn eval(&self, decls: &SymbolMap) -> i32 {
         match self {
             EqExp::RelExp(exp) => exp.eval(decls),
             EqExp::EqExp(left, op, right) => {
@@ -413,7 +412,7 @@ impl ConstEval for EqExp {
 }
 
 impl ConstEval for RelExp {
-    fn eval(&self, decls: &HashMap<String, Symbol>) -> i32 {
+    fn eval(&self, decls: &SymbolMap) -> i32 {
         match self {
             RelExp::AddExp(exp) => exp.eval(decls),
             RelExp::RelExp(left, op, right) => {
@@ -455,7 +454,7 @@ impl ConstEval for RelExp {
 }
 
 impl ConstEval for AddExp {
-    fn eval(&self, decls: &HashMap<String, Symbol>) -> i32 {
+    fn eval(&self, decls: &SymbolMap) -> i32 {
         match self {
             AddExp::MulExp(exp) => exp.eval(decls),
             AddExp::AddExp(left, op, right) => {
@@ -471,7 +470,7 @@ impl ConstEval for AddExp {
 }
 
 impl ConstEval for MulExp {
-    fn eval(&self, decls: &HashMap<String, Symbol>) -> i32 {
+    fn eval(&self, decls: &SymbolMap) -> i32 {
         match self {
             MulExp::UnaryExp(exp) => exp.eval(decls),
             MulExp::MulExp(left, op, right) => {
@@ -488,7 +487,7 @@ impl ConstEval for MulExp {
 }
 
 impl ConstEval for UnaryExp {
-    fn eval(&self, decls: &HashMap<String, Symbol>) -> i32 {
+    fn eval(&self, decls: &SymbolMap) -> i32 {
         match self {
             UnaryExp::Primary(primary) => primary.eval(decls),
             UnaryExp::Unary(op, exp) => {
@@ -510,15 +509,15 @@ impl ConstEval for UnaryExp {
 }
 
 impl ConstEval for PrimaryExp {
-    fn eval(&self, decls: &HashMap<String, Symbol>) -> i32 {
+    fn eval(&self, decls: &SymbolMap) -> i32 {
         match self {
             PrimaryExp::Number(num) => *num,
             PrimaryExp::LVal(lval) => {
                 // panic!("LVal cannot be evaluated as a constant");
                 match lval {
                     LVal::Ident(name) => {
-                        if decls.contains_key(name) {
-                            match decls.get(name).unwrap() {
+                        if let Some(symbol) = decls.get(name) {
+                            match symbol {
                                 Symbol::Const(c) => *c,
                                 Symbol::Var(_) => {
                                     panic!("Variable {} cannot be evaluated as a constant", name);

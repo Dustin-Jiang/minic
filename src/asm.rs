@@ -264,12 +264,7 @@ trait GenerateReg {
 
 impl GenerateReg for koopa::ir::values::Integer {
     fn reg(&self, asm: &mut String, location: String) -> String {
-        match self.value() {
-            0 => "x0".to_string(),
-            _ => {
-                asm.push_str(&format!("  li {}, {}\n", location, self.value()));
-                location
-            }
-        }
+        asm.push_str(&format!("  li {}, {}\n", location, self.value()));
+        location
     }
 }

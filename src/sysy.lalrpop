@@ -73,7 +73,9 @@ Stmt: Stmt = {
     lval,
     exp,
   ),
-  "return" <exp: Exp> ";" => Stmt::Exp(<>)
+  <block: Block> => Stmt::Block(<>),
+  <exp: Exp?> ";" => Stmt::Exp(<>),
+  "return" <exp: Exp?> ";" => Stmt::Return(<>)
 };
 
 Exp: Exp = <lorExp: LOrExp> => Exp::LOr(<>);

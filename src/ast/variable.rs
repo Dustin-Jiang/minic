@@ -1,10 +1,9 @@
 use koopa::ir::builder::*;
 use koopa::ir::*;
-use std::collections::HashMap;
 use std::vec;
 
-use crate::ast::Symbol;
 use crate::ast::exp::{ConstEval, ConstExp, Exp};
+use crate::ast::symbol::*;
 
 #[derive(Debug)]
 pub enum Decl {
@@ -13,7 +12,7 @@ pub enum Decl {
 }
 
 impl Decl {
-    pub fn dump(&self, func: &mut FunctionData, decls: &mut HashMap<String, Symbol>) -> Vec<Value> {
+    pub fn dump(&self, func: &mut FunctionData, decls: &mut SymbolMap) -> Vec<Value> {
         match self {
             Decl::ConstDecl(const_decl) => {
                 const_decl.dump(func, decls);
@@ -31,7 +30,7 @@ pub struct ConstDecl {
 }
 
 impl ConstDecl {
-    pub fn dump(&self, func: &mut FunctionData, decls: &mut HashMap<String, Symbol>) {
+    pub fn dump(&self, func: &mut FunctionData, decls: &mut SymbolMap) {
         for const_def in &self.const_defs {
             const_def.dump(func, decls);
         }
@@ -45,7 +44,7 @@ pub struct VarDecl {
 }
 
 impl VarDecl {
-    pub fn dump(&self, func: &mut FunctionData, decls: &mut HashMap<String, Symbol>) -> Vec<Value> {
+    pub fn dump(&self, func: &mut FunctionData, decls: &mut SymbolMap) -> Vec<Value> {
         let mut instrs: Vec<Value> = vec![];
         for var_def in &self.var_defs {
             instrs.extend(var_def.dump(func, decls));
@@ -61,7 +60,7 @@ pub struct VarDef {
 }
 
 impl VarDef {
-    pub fn dump(&self, func: &mut FunctionData, decls: &mut HashMap<String, Symbol>) -> Vec<Value> {
+    pub fn dump(&self, func: &mut FunctionData, decls: &mut SymbolMap) -> Vec<Value> {
         let mut instrs: Vec<Value> = vec![];
         let id = func.dfg_mut().new_value().alloc(Type::get_i32());
         instrs.push(id);
@@ -96,7 +95,7 @@ pub struct ConstDef {
 }
 
 impl ConstDef {
-    pub fn dump(&self, func: &mut FunctionData, decls: &mut HashMap<String, Symbol>) {
+    pub fn dump(&self, func: &mut FunctionData, decls: &mut SymbolMap) {
         let val = self.const_init_val.eval(decls);
         decls.insert(self.ident.clone(), Symbol::Const(val));
     }
@@ -108,7 +107,7 @@ pub enum ConstInitVal {
 }
 
 impl ConstEval for ConstInitVal {
-    fn eval(&self, decls: &HashMap<String, Symbol>) -> i32 {
+    fn eval(&self, decls: &SymbolMap) -> i32 {
         match self {
             ConstInitVal::ConstExp(const_exp) => const_exp.eval(decls),
         }

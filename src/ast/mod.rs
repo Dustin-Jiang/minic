@@ -1,10 +1,12 @@
 use koopa::ir::builder_traits::*;
 use koopa::ir::*;
-use std::collections::HashMap;
 
 pub mod exp;
+pub mod symbol;
 pub mod variable;
+
 use exp::*;
+use symbol::*;
 use variable::*;
 
 #[derive(Debug)]
@@ -35,7 +37,13 @@ impl FuncDef {
             self.func_type.dump(),
         ));
         let func_data = program.func_mut(func);
-        self.block.dump(func_data);
+
+        let entry_bb = func_data
+            .dfg_mut()
+            .new_bb()
+            .basic_block(Some("%entry".into()));
+        func_data.layout_mut().bbs_mut().extend([entry_bb]);
+        self.block.dump(func_data, &entry_bb, &mut SymbolMap::new());
     }
 }
 
@@ -53,25 +61,17 @@ impl FuncType {
 }
 
 #[derive(Debug)]
-pub enum Symbol {
-    Const(i32),
-    Var(Value),
-}
-
-#[derive(Debug)]
 pub struct Block {
     pub items: Vec<BlockItem>,
 }
 
 impl Block {
-    pub fn dump(&self, func: &mut FunctionData) {
-        let block = func.dfg_mut().new_bb().basic_block(Some("%entry".into()));
-        func.layout_mut().bbs_mut().extend([block]);
-
-        let mut decls: HashMap<String, Symbol> = std::collections::HashMap::new();
+    pub fn dump(&self, func: &mut FunctionData, bb: &BasicBlock, decls: &mut SymbolMap) {
+        decls.push_scope();
         for item in &self.items {
-            item.dump(func, block, &mut decls);
+            item.dump(func, bb, decls);
         }
+        decls.pop_scope();
     }
 }
 
@@ -82,16 +82,11 @@ pub enum BlockItem {
 }
 
 impl BlockItem {
-    pub fn dump(
-        &self,
-        func: &mut FunctionData,
-        bb: BasicBlock,
-        decls: &mut HashMap<String, Symbol>,
-    ) {
+    pub fn dump(&self, func: &mut FunctionData, bb: &BasicBlock, decls: &mut SymbolMap) {
         match self {
             BlockItem::Decl(decl) => {
                 let instrs = decl.dump(func, decls);
-                func.layout_mut().bb_mut(bb).insts_mut().extend(instrs);
+                func.layout_mut().bb_mut(*bb).insts_mut().extend(instrs);
             }
             BlockItem::Stmt(stmt) => stmt.dump(func, bb, decls),
         }
@@ -101,11 +96,13 @@ impl BlockItem {
 #[derive(Debug)]
 pub enum Stmt {
     Assign(LVal, Exp),
-    Exp(Exp),
+    Exp(Option<Exp>),
+    Block(Block),
+    Return(Option<Exp>),
 }
 
 impl Stmt {
-    pub fn dump(&self, func: &mut FunctionData, bb: BasicBlock, decls: &HashMap<String, Symbol>) {
+    pub fn dump(&self, func: &mut FunctionData, bb: &BasicBlock, decls: &mut SymbolMap) {
         let mut instrs: Vec<Value> = vec![];
         match self {
             Stmt::Assign(lval, exp) => {
@@ -128,12 +125,24 @@ impl Stmt {
                     }
                 }
             }
-            Stmt::Exp(exp) => {
-                let res = exp.dump(func, &mut instrs, decls);
-                let ret = func.dfg_mut().new_value().ret(Some(res));
+            Stmt::Exp(opt_exp) => {
+                if let Some(exp) = opt_exp {
+                    exp.dump(func, &mut instrs, decls);
+                }
+            }
+            Stmt::Block(block) => {
+                block.dump(func, bb, decls);
+            }
+            Stmt::Return(exp) => {
+                let res = if let Some(exp) = exp {
+                    Some(exp.dump(func, &mut instrs, decls))
+                } else {
+                    None
+                };
+                let ret = func.dfg_mut().new_value().ret(res);
                 instrs.push(ret);
             }
         };
-        func.layout_mut().bb_mut(bb).insts_mut().extend(instrs);
+        func.layout_mut().bb_mut(*bb).insts_mut().extend(instrs);
     }
 }
