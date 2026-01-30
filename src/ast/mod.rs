@@ -53,6 +53,12 @@ impl FuncType {
 }
 
 #[derive(Debug)]
+pub enum Symbol {
+    Const(i32),
+    Var(Value),
+}
+
+#[derive(Debug)]
 pub struct Block {
     pub items: Vec<BlockItem>,
 }
@@ -62,7 +68,7 @@ impl Block {
         let block = func.dfg_mut().new_bb().basic_block(Some("%entry".into()));
         func.layout_mut().bbs_mut().extend([block]);
 
-        let mut decls: HashMap<String, i32> = std::collections::HashMap::new();
+        let mut decls: HashMap<String, Symbol> = std::collections::HashMap::new();
         for item in &self.items {
             item.dump(func, block, &mut decls);
         }
@@ -76,25 +82,58 @@ pub enum BlockItem {
 }
 
 impl BlockItem {
-    pub fn dump(&self, func: &mut FunctionData, bb: BasicBlock, decls: &mut HashMap<String, i32>) {
+    pub fn dump(
+        &self,
+        func: &mut FunctionData,
+        bb: BasicBlock,
+        decls: &mut HashMap<String, Symbol>,
+    ) {
         match self {
-            BlockItem::Decl(decl) => decl.dump(func, decls),
+            BlockItem::Decl(decl) => {
+                let instrs = decl.dump(func, decls);
+                func.layout_mut().bb_mut(bb).insts_mut().extend(instrs);
+            }
             BlockItem::Stmt(stmt) => stmt.dump(func, bb, decls),
         }
     }
 }
 
 #[derive(Debug)]
-pub struct Stmt {
-    pub exp: Exp,
+pub enum Stmt {
+    Assign(LVal, Exp),
+    Exp(Exp),
 }
 
 impl Stmt {
-    pub fn dump(&self, func: &mut FunctionData, bb: BasicBlock, decls: &HashMap<String, i32>) {
+    pub fn dump(&self, func: &mut FunctionData, bb: BasicBlock, decls: &HashMap<String, Symbol>) {
         let mut instrs: Vec<Value> = vec![];
-        let res = self.exp.dump(func, &mut instrs, decls);
-        let ret = func.dfg_mut().new_value().ret(Some(res));
-        instrs.push(ret);
+        match self {
+            Stmt::Assign(lval, exp) => {
+                let val = exp.dump(func, &mut instrs, decls);
+                match lval {
+                    LVal::Ident(name) => {
+                        if let Some(symbol) = decls.get(name) {
+                            match symbol {
+                                Symbol::Var(var_id) => {
+                                    let store = func.dfg_mut().new_value().store(val, *var_id);
+                                    instrs.push(store);
+                                }
+                                _ => {
+                                    panic!("Cannot assign to constant: {}", name);
+                                }
+                            }
+                        } else {
+                            panic!("Undefined variable: {}", name);
+                        }
+                    }
+                }
+            }
+            Stmt::Exp(exp) => {
+                let res = exp.dump(func, &mut instrs, decls);
+                let ret = func.dfg_mut().new_value().ret(Some(res));
+                instrs.push(ret);
+            }
+        };
         func.layout_mut().bb_mut(bb).insts_mut().extend(instrs);
     }
 }

@@ -35,7 +35,10 @@ BlockItem: BlockItem = {
   <stmt: Stmt> => BlockItem::Stmt(<>),
 }
 
-Decl: Decl = ConstDecl => Decl::ConstDecl(<>);
+Decl: Decl = {
+  ConstDecl => Decl::ConstDecl(<>),
+  VarDecl => Decl::VarDecl(<>),
+};
 
 LVal: LVal = <ident: Ident> => LVal::Ident(<>);
 
@@ -50,7 +53,28 @@ ConstInitVal: ConstInitVal = <const_exp: ConstExp> => ConstInitVal::ConstExp(<>)
 
 ConstExp: ConstExp = <exp: Exp> => ConstExp::Exp(<>);
 
-Stmt: Stmt = "return" <exp: Exp> ";" => Stmt { <> };
+VarDecl: VarDecl = <btype: BType> <var_defs: Comma<VarDef>> ";" => VarDecl { <> };
+
+VarDef: VarDef = {
+  <ident: Ident> "=" <init_val: InitVal> => VarDef {
+    ident,
+    init_val: Some(init_val),
+  },
+  <ident: Ident> => VarDef {
+    ident,
+    init_val: None,
+  },
+};
+
+InitVal: InitVal = <exp: Exp> => InitVal::Exp(<>);
+
+Stmt: Stmt = {
+  <lval: LVal> "=" <exp: Exp> ";" => Stmt::Assign(
+    lval,
+    exp,
+  ),
+  "return" <exp: Exp> ";" => Stmt::Exp(<>)
+};
 
 Exp: Exp = <lorExp: LOrExp> => Exp::LOr(<>);
 
