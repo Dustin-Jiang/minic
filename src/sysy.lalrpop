@@ -1,6 +1,7 @@
 use crate::ast::*;
 use crate::ast::exp::*;
 use crate::ast::variable::*;
+use crate::ast::control::*;
 
 // lalrpop 里的约定
 grammar;
@@ -32,7 +33,7 @@ Block: Block = "{" <items: BlockItem*> "}" => Block { items };
 
 BlockItem: BlockItem = {
   <decl: Decl> => BlockItem::Decl(<>),
-  <stmt: Stmt> => BlockItem::Stmt(<>),
+  <stmt: BlockStmt> => BlockItem::Stmt(<>),
 }
 
 Decl: Decl = {
@@ -68,6 +69,11 @@ VarDef: VarDef = {
 
 InitVal: InitVal = <exp: Exp> => InitVal::Exp(<>);
 
+BlockStmt: BlockStmt = {
+  Stmt => BlockStmt::Stmt(<>),
+  IfElse => BlockStmt::IfElse(<>),
+};
+
 Stmt: Stmt = {
   <lval: LVal> "=" <exp: Exp> ";" => Stmt::Assign(
     lval,
@@ -75,7 +81,19 @@ Stmt: Stmt = {
   ),
   <block: Block> => Stmt::Block(<>),
   <exp: Exp?> ";" => Stmt::Exp(<>),
+  If => Stmt::If(<>),
   "return" <exp: Exp?> ";" => Stmt::Return(<>)
+};
+
+If: If = "if" "(" <cond_exp: Exp> ")" <then_stmt: Stmt> => If {
+  cond_exp,
+  then_stmt: Box::new(then_stmt),
+};
+
+IfElse: IfElse = "if" "(" <cond_exp: Exp> ")" <then_stmt: Stmt> "else" <else_stmt: Stmt> => IfElse {
+  cond_exp,
+  then_stmt: Box::new(then_stmt),
+  else_stmt: Box::new(else_stmt),
 };
 
 Exp: Exp = <lorExp: LOrExp> => Exp::LOr(<>);

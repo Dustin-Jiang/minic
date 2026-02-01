@@ -1,10 +1,12 @@
 use koopa::ir::builder_traits::*;
 use koopa::ir::*;
 
+pub mod control;
 pub mod exp;
 pub mod symbol;
 pub mod variable;
 
+use control::*;
 use exp::*;
 use symbol::*;
 use variable::*;
@@ -38,12 +40,12 @@ impl FuncDef {
         ));
         let func_data = program.func_mut(func);
 
-        let entry_bb = func_data
+        let mut bb = func_data
             .dfg_mut()
             .new_bb()
             .basic_block(Some("%entry".into()));
-        func_data.layout_mut().bbs_mut().extend([entry_bb]);
-        self.block.dump(func_data, &entry_bb, &mut SymbolMap::new());
+        func_data.layout_mut().bbs_mut().extend([bb]);
+        self.block.dump(func_data, &mut bb, &mut SymbolMap::new());
     }
 }
 
@@ -66,7 +68,7 @@ pub struct Block {
 }
 
 impl Block {
-    pub fn dump(&self, func: &mut FunctionData, bb: &BasicBlock, decls: &mut SymbolMap) {
+    pub fn dump(&self, func: &mut FunctionData, bb: &mut BasicBlock, decls: &mut SymbolMap) {
         decls.push_scope();
         for item in &self.items {
             item.dump(func, bb, decls);
@@ -76,13 +78,35 @@ impl Block {
 }
 
 #[derive(Debug)]
+pub enum BlockStmt {
+    Stmt(Stmt),
+    IfElse(IfElse),
+}
+
+impl BlockStmt {
+    pub fn dump(&self, func: &mut FunctionData, bb: &mut BasicBlock, decls: &mut SymbolMap) {
+        let mut instrs: Vec<Value> = vec![];
+        let base_bb = *bb;
+        match self {
+            BlockStmt::Stmt(stmt) => {
+                stmt.dump(func, bb, &mut instrs, decls);
+            }
+            BlockStmt::IfElse(if_else_stmt) => {
+                if_else_stmt.dump(func, bb, &mut instrs, decls);
+            }
+        }
+        func.layout_mut().bb_mut(base_bb).insts_mut().extend(instrs);
+    }
+}
+
+#[derive(Debug)]
 pub enum BlockItem {
     Decl(Decl),
-    Stmt(Stmt),
+    Stmt(BlockStmt),
 }
 
 impl BlockItem {
-    pub fn dump(&self, func: &mut FunctionData, bb: &BasicBlock, decls: &mut SymbolMap) {
+    pub fn dump(&self, func: &mut FunctionData, bb: &mut BasicBlock, decls: &mut SymbolMap) {
         match self {
             BlockItem::Decl(decl) => {
                 let instrs = decl.dump(func, decls);
@@ -99,14 +123,20 @@ pub enum Stmt {
     Exp(Option<Exp>),
     Block(Block),
     Return(Option<Exp>),
+    If(If),
 }
 
 impl Stmt {
-    pub fn dump(&self, func: &mut FunctionData, bb: &BasicBlock, decls: &mut SymbolMap) {
-        let mut instrs: Vec<Value> = vec![];
+    pub fn dump(
+        &self,
+        func: &mut FunctionData,
+        bb: &mut BasicBlock,
+        instrs: &mut Vec<Value>,
+        decls: &mut SymbolMap,
+    ) {
         match self {
             Stmt::Assign(lval, exp) => {
-                let val = exp.dump(func, &mut instrs, decls);
+                let val = exp.dump(func, instrs, decls);
                 match lval {
                     LVal::Ident(name) => {
                         if let Some(symbol) = decls.get(name) {
@@ -127,7 +157,7 @@ impl Stmt {
             }
             Stmt::Exp(opt_exp) => {
                 if let Some(exp) = opt_exp {
-                    exp.dump(func, &mut instrs, decls);
+                    exp.dump(func, instrs, decls);
                 }
             }
             Stmt::Block(block) => {
@@ -135,14 +165,16 @@ impl Stmt {
             }
             Stmt::Return(exp) => {
                 let res = if let Some(exp) = exp {
-                    Some(exp.dump(func, &mut instrs, decls))
+                    Some(exp.dump(func, instrs, decls))
                 } else {
                     None
                 };
                 let ret = func.dfg_mut().new_value().ret(res);
                 instrs.push(ret);
             }
+            Stmt::If(if_stmt) => {
+                if_stmt.dump(func, bb, instrs, decls);
+            }
         };
-        func.layout_mut().bb_mut(*bb).insts_mut().extend(instrs);
     }
 }

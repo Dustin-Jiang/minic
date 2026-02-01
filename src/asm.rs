@@ -37,7 +37,15 @@ impl GenerateAsm for FunctionData {
         asm.push_str(&format!("{}:\n", name));
 
         let mut inner = String::new();
-        for (_, node) in self.layout().bbs() {
+        for (bb, node) in self.layout().bbs() {
+            let bb_data = self.dfg().bb(*bb);
+            match bb_data.name().as_ref().unwrap().as_str() {
+                "entry" => {}
+                label => {
+                    inner.push_str(&format!("{}:\n", label));
+                }
+            }
+
             for &inst in node.insts().keys() {
                 let data = self.dfg().value(inst);
                 if data.used_by().is_empty() {
@@ -88,6 +96,8 @@ impl GenerateAsm for ValueData {
                 ValueKind::Alloc(alloc) => alloc.generate(asm, Some(fn_data), ctx),
                 ValueKind::Store(store) => store.generate(asm, Some(fn_data), ctx),
                 ValueKind::Load(load) => load.generate(asm, Some(fn_data), ctx),
+                ValueKind::Branch(branch) => branch.generate(asm, Some(fn_data), ctx),
+                ValueKind::Jump(jump) => jump.generate(asm, Some(fn_data), ctx),
                 _ => unreachable!(),
             },
             None => unreachable!(),
@@ -252,6 +262,56 @@ impl GenerateAsm for koopa::ir::values::Load {
                     asm.push_str(&format!("  sw t0, {}(sp)\n", offset));
                     symbols.insert(id, offset as i32);
                 }
+            }
+            None => unreachable!(),
+        }
+    }
+}
+
+impl GenerateAsm for koopa::ir::values::Branch {
+    fn generate(&self, asm: &mut String, _fn_data: Option<&FunctionData>, ctx: &mut AsmContext) {
+        match _fn_data {
+            Some(fn_data) => {
+                ctx.id = Some(self.cond());
+                fn_data
+                    .dfg()
+                    .value(self.cond())
+                    .generate(asm, Some(fn_data), ctx);
+
+                let symbols = ctx.symbols.as_mut().unwrap();
+
+                if let Some(offset) = symbols.get(&self.cond()) {
+                    asm.push_str(&format!("  lw t0, {}(sp)\n", offset));
+                } else {
+                    match fn_data.dfg().value(self.cond()).kind() {
+                        ValueKind::Integer(i) => {
+                            i.reg(asm, "t0".to_string());
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+
+                let then_bb = fn_data.dfg().bb(self.true_bb());
+                let else_bb = fn_data.dfg().bb(self.false_bb());
+
+                let then_label = then_bb.name().as_ref().unwrap();
+                let else_label = else_bb.name().as_ref().unwrap();
+
+                asm.push_str(&format!("  bnez t0, {}\n", then_label));
+                asm.push_str(&format!("  j {}\n", else_label));
+            }
+            None => unreachable!(),
+        }
+    }
+}
+
+impl GenerateAsm for koopa::ir::values::Jump {
+    fn generate(&self, asm: &mut String, _fn_data: Option<&FunctionData>, ctx: &mut AsmContext) {
+        match _fn_data {
+            Some(fn_data) => {
+                let target_bb = fn_data.dfg().bb(self.target());
+                let target_label = target_bb.name().as_ref().unwrap();
+                asm.push_str(&format!("  j {}\n", target_label));
             }
             None => unreachable!(),
         }
