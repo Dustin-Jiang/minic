@@ -1,23 +1,20 @@
 use koopa::ir::builder_traits::*;
 use koopa::ir::*;
 
-use crate::ast::symbol::*;
-use crate::ast::variable::LVal;
+use super::GenerateAst;
+use super::ctx::*;
+use super::symbol::*;
+use super::variable::LVal;
 
 #[derive(Debug)]
 pub enum Exp {
     LOr(LOrExp),
 }
 
-impl Exp {
-    pub fn dump(
-        &self,
-        func: &mut FunctionData,
-        instrs: &mut Vec<Value>,
-        decls: &SymbolMap,
-    ) -> Value {
+impl GenerateAst for Exp {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
-            Exp::LOr(lor) => lor.dump(func, instrs, decls),
+            Exp::LOr(lor) => lor.dump(ctx),
         }
     }
 }
@@ -29,27 +26,24 @@ pub enum PrimaryExp {
     Exp(Exp),
 }
 
-impl PrimaryExp {
-    pub fn dump(
-        &self,
-        func: &mut FunctionData,
-        instrs: &mut Vec<Value>,
-        decls: &SymbolMap,
-    ) -> Value {
+impl GenerateAst for PrimaryExp {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
             PrimaryExp::Number(num) => {
-                let val = func.dfg_mut().new_value().integer(*num);
-                return val;
+                let val = ctx.func_data.dfg_mut().new_value().integer(*num);
+                return Some(val);
             }
             PrimaryExp::LVal(lval) => match lval {
                 LVal::Ident(name) => {
-                    if let Some(symbol) = decls.get(name) {
+                    if let Some(symbol) = ctx.decls.get(name) {
                         match symbol {
-                            Symbol::Const(c) => return func.dfg_mut().new_value().integer(*c),
+                            Symbol::Const(c) => {
+                                return Some(ctx.func_data.dfg_mut().new_value().integer(*c));
+                            }
                             Symbol::Var(v) => {
-                                let load = func.dfg_mut().new_value().load(*v);
-                                instrs.push(load);
-                                return load;
+                                let load = ctx.func_data.dfg_mut().new_value().load(*v);
+                                ctx.instrs.push(load);
+                                return Some(load);
                             }
                         }
                     } else {
@@ -57,7 +51,7 @@ impl PrimaryExp {
                     }
                 }
             },
-            PrimaryExp::Exp(exp) => exp.dump(func, instrs, decls),
+            PrimaryExp::Exp(exp) => exp.dump(ctx),
         }
     }
 }
@@ -75,36 +69,33 @@ pub enum UnaryExp {
     Unary(UnaryOp, Box<UnaryExp>),
 }
 
-impl UnaryExp {
-    pub fn dump(
-        &self,
-        func: &mut FunctionData,
-        instrs: &mut Vec<Value>,
-        decls: &SymbolMap,
-    ) -> Value {
+impl GenerateAst for UnaryExp {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
-            UnaryExp::Primary(primary) => primary.dump(func, instrs, decls),
+            UnaryExp::Primary(primary) => primary.dump(ctx),
             UnaryExp::Unary(op, exp) => {
-                let target = exp.dump(func, instrs, decls);
+                let target = exp.dump(ctx).unwrap();
                 match op {
-                    UnaryOp::Plus => target,
+                    UnaryOp::Plus => Some(target),
                     UnaryOp::Minus => {
-                        let zero = func.dfg_mut().new_value().integer(0);
-                        let minus = func
-                            .dfg_mut()
-                            .new_value()
-                            .binary(BinaryOp::Sub, zero, target);
-                        instrs.push(minus);
-                        minus
+                        let zero = ctx.func_data.dfg_mut().new_value().integer(0);
+                        let minus =
+                            ctx.func_data
+                                .dfg_mut()
+                                .new_value()
+                                .binary(BinaryOp::Sub, zero, target);
+                        ctx.instrs.push(minus);
+                        Some(minus)
                     }
                     UnaryOp::Not => {
-                        let zero = func.dfg_mut().new_value().integer(0);
-                        let not = func
-                            .dfg_mut()
-                            .new_value()
-                            .binary(BinaryOp::Eq, zero, target);
-                        instrs.push(not);
-                        not
+                        let zero = ctx.func_data.dfg_mut().new_value().integer(0);
+                        let not =
+                            ctx.func_data
+                                .dfg_mut()
+                                .new_value()
+                                .binary(BinaryOp::Eq, zero, target);
+                        ctx.instrs.push(not);
+                        Some(not)
                     }
                 }
             }
@@ -118,25 +109,35 @@ pub enum MulExp {
     MulExp(Box<MulExp>, MulOp, Box<UnaryExp>),
 }
 
-impl MulExp {
-    pub fn dump(
-        &self,
-        func: &mut FunctionData,
-        instrs: &mut Vec<Value>,
-        decls: &SymbolMap,
-    ) -> Value {
+impl GenerateAst for MulExp {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
-            MulExp::UnaryExp(unary) => unary.dump(func, instrs, decls),
+            MulExp::UnaryExp(unary) => unary.dump(ctx),
             MulExp::MulExp(left, op, right) => {
-                let lhs = left.dump(func, instrs, decls);
-                let rhs = right.dump(func, instrs, decls);
+                let lhs = left.dump(ctx).unwrap();
+                let rhs = right.dump(ctx).unwrap();
                 let mul_value = match op {
-                    MulOp::Mul => func.dfg_mut().new_value().binary(BinaryOp::Mul, lhs, rhs),
-                    MulOp::Div => func.dfg_mut().new_value().binary(BinaryOp::Div, lhs, rhs),
-                    MulOp::Mod => func.dfg_mut().new_value().binary(BinaryOp::Mod, lhs, rhs),
+                    MulOp::Mul => {
+                        ctx.func_data
+                            .dfg_mut()
+                            .new_value()
+                            .binary(BinaryOp::Mul, lhs, rhs)
+                    }
+                    MulOp::Div => {
+                        ctx.func_data
+                            .dfg_mut()
+                            .new_value()
+                            .binary(BinaryOp::Div, lhs, rhs)
+                    }
+                    MulOp::Mod => {
+                        ctx.func_data
+                            .dfg_mut()
+                            .new_value()
+                            .binary(BinaryOp::Mod, lhs, rhs)
+                    }
                 };
-                instrs.push(mul_value);
-                mul_value
+                ctx.instrs.push(mul_value);
+                Some(mul_value)
             }
         }
     }
@@ -155,24 +156,29 @@ pub enum AddExp {
     AddExp(Box<AddExp>, AddOp, Box<MulExp>),
 }
 
-impl AddExp {
-    pub fn dump(
-        &self,
-        func: &mut FunctionData,
-        instrs: &mut Vec<Value>,
-        decls: &SymbolMap,
-    ) -> Value {
+impl GenerateAst for AddExp {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
-            AddExp::MulExp(mul) => mul.dump(func, instrs, decls),
+            AddExp::MulExp(mul) => mul.dump(ctx),
             AddExp::AddExp(left, op, right) => {
-                let lhs = left.dump(func, instrs, decls);
-                let rhs = right.dump(func, instrs, decls);
+                let lhs = left.dump(ctx).unwrap();
+                let rhs = right.dump(ctx).unwrap();
                 let add_value = match op {
-                    AddOp::Plus => func.dfg_mut().new_value().binary(BinaryOp::Add, lhs, rhs),
-                    AddOp::Minus => func.dfg_mut().new_value().binary(BinaryOp::Sub, lhs, rhs),
+                    AddOp::Plus => {
+                        ctx.func_data
+                            .dfg_mut()
+                            .new_value()
+                            .binary(BinaryOp::Add, lhs, rhs)
+                    }
+                    AddOp::Minus => {
+                        ctx.func_data
+                            .dfg_mut()
+                            .new_value()
+                            .binary(BinaryOp::Sub, lhs, rhs)
+                    }
                 };
-                instrs.push(add_value);
-                add_value
+                ctx.instrs.push(add_value);
+                Some(add_value)
             }
         }
     }
@@ -190,26 +196,37 @@ pub enum RelExp {
     RelExp(Box<RelExp>, RelOp, Box<AddExp>),
 }
 
-impl RelExp {
-    pub fn dump(
-        &self,
-        func: &mut FunctionData,
-        instrs: &mut Vec<Value>,
-        decls: &SymbolMap,
-    ) -> Value {
+impl GenerateAst for RelExp {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
-            RelExp::AddExp(add) => add.dump(func, instrs, decls),
+            RelExp::AddExp(add) => add.dump(ctx),
             RelExp::RelExp(left, op, right) => {
-                let lhs = left.dump(func, instrs, decls);
-                let rhs = right.dump(func, instrs, decls);
+                let lhs = left.dump(ctx).unwrap();
+                let rhs = right.dump(ctx).unwrap();
                 let rel_value = match op {
-                    RelOp::Lt => func.dfg_mut().new_value().binary(BinaryOp::Lt, lhs, rhs),
-                    RelOp::Gt => func.dfg_mut().new_value().binary(BinaryOp::Gt, lhs, rhs),
-                    RelOp::Le => func.dfg_mut().new_value().binary(BinaryOp::Le, lhs, rhs),
-                    RelOp::Ge => func.dfg_mut().new_value().binary(BinaryOp::Ge, lhs, rhs),
+                    RelOp::Lt => ctx
+                        .func_data
+                        .dfg_mut()
+                        .new_value()
+                        .binary(BinaryOp::Lt, lhs, rhs),
+                    RelOp::Gt => ctx
+                        .func_data
+                        .dfg_mut()
+                        .new_value()
+                        .binary(BinaryOp::Gt, lhs, rhs),
+                    RelOp::Le => ctx
+                        .func_data
+                        .dfg_mut()
+                        .new_value()
+                        .binary(BinaryOp::Le, lhs, rhs),
+                    RelOp::Ge => ctx
+                        .func_data
+                        .dfg_mut()
+                        .new_value()
+                        .binary(BinaryOp::Ge, lhs, rhs),
                 };
-                instrs.push(rel_value);
-                rel_value
+                ctx.instrs.push(rel_value);
+                Some(rel_value)
             }
         }
     }
@@ -229,24 +246,28 @@ pub enum EqExp {
     EqExp(Box<EqExp>, EqOp, Box<RelExp>),
 }
 
-impl EqExp {
-    pub fn dump(
-        &self,
-        func: &mut FunctionData,
-        instrs: &mut Vec<Value>,
-        decls: &SymbolMap,
-    ) -> Value {
+impl GenerateAst for EqExp {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
-            EqExp::RelExp(rel) => rel.dump(func, instrs, decls),
+            EqExp::RelExp(rel) => rel.dump(ctx),
             EqExp::EqExp(left, op, right) => {
-                let lhs = left.dump(func, instrs, decls);
-                let rhs = right.dump(func, instrs, decls);
+                let lhs = left.dump(ctx).unwrap();
+                let rhs = right.dump(ctx).unwrap();
                 let eq_value = match op {
-                    EqOp::Eq => func.dfg_mut().new_value().binary(BinaryOp::Eq, lhs, rhs),
-                    EqOp::Neq => func.dfg_mut().new_value().binary(BinaryOp::NotEq, lhs, rhs),
+                    EqOp::Eq => ctx
+                        .func_data
+                        .dfg_mut()
+                        .new_value()
+                        .binary(BinaryOp::Eq, lhs, rhs),
+                    EqOp::Neq => {
+                        ctx.func_data
+                            .dfg_mut()
+                            .new_value()
+                            .binary(BinaryOp::NotEq, lhs, rhs)
+                    }
                 };
-                instrs.push(eq_value);
-                eq_value
+                ctx.instrs.push(eq_value);
+                Some(eq_value)
             }
         }
     }
@@ -264,37 +285,37 @@ pub enum LAndExp {
     LAndExp(Box<LAndExp>, Box<EqExp>),
 }
 
-impl LAndExp {
-    pub fn dump(
-        &self,
-        func: &mut FunctionData,
-        instrs: &mut Vec<Value>,
-        decls: &SymbolMap,
-    ) -> Value {
+impl GenerateAst for LAndExp {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
-            LAndExp::EqExp(eq) => eq.dump(func, instrs, decls),
+            LAndExp::EqExp(eq) => eq.dump(ctx),
             LAndExp::LAndExp(left, right) => {
-                let lhs = left.dump(func, instrs, decls);
-                let rhs = right.dump(func, instrs, decls);
+                let lhs = left.dump(ctx).unwrap();
+                let rhs = right.dump(ctx).unwrap();
 
-                let zero = func.dfg_mut().new_value().integer(0);
-                let left = func
+                let zero = ctx.func_data.dfg_mut().new_value().integer(0);
+                let left = ctx
+                    .func_data
                     .dfg_mut()
                     .new_value()
                     .binary(BinaryOp::NotEq, lhs, zero);
-                instrs.push(left);
-                let right = func
+                ctx.instrs.push(left);
+
+                let right = ctx
+                    .func_data
                     .dfg_mut()
                     .new_value()
                     .binary(BinaryOp::NotEq, rhs, zero);
-                instrs.push(right);
+                ctx.instrs.push(right);
 
-                let land_value = func
-                    .dfg_mut()
-                    .new_value()
-                    .binary(BinaryOp::And, left, right);
-                instrs.push(land_value);
-                land_value
+                let land_value =
+                    ctx.func_data
+                        .dfg_mut()
+                        .new_value()
+                        .binary(BinaryOp::And, left, right);
+                ctx.instrs.push(land_value);
+
+                Some(land_value)
             }
         }
     }
@@ -306,27 +327,27 @@ pub enum LOrExp {
     LOrExp(Box<LOrExp>, Box<LAndExp>),
 }
 
-impl LOrExp {
-    pub fn dump(
-        &self,
-        func: &mut FunctionData,
-        instrs: &mut Vec<Value>,
-        decls: &SymbolMap,
-    ) -> Value {
+impl GenerateAst for LOrExp {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
-            LOrExp::LAndExp(land) => land.dump(func, instrs, decls),
+            LOrExp::LAndExp(land) => land.dump(ctx),
             LOrExp::LOrExp(left, right) => {
-                let lhs = left.dump(func, instrs, decls);
-                let rhs = right.dump(func, instrs, decls);
-                let lor_value = func.dfg_mut().new_value().binary(BinaryOp::Or, lhs, rhs);
-                instrs.push(lor_value);
-                let zero = func.dfg_mut().new_value().integer(0);
-                let result = func
+                let lhs = left.dump(ctx).unwrap();
+                let rhs = right.dump(ctx).unwrap();
+                let lor_value = ctx
+                    .func_data
                     .dfg_mut()
                     .new_value()
-                    .binary(BinaryOp::NotEq, lor_value, zero);
-                instrs.push(result);
-                result
+                    .binary(BinaryOp::Or, lhs, rhs);
+                ctx.instrs.push(lor_value);
+                let zero = ctx.func_data.dfg_mut().new_value().integer(0);
+                let result =
+                    ctx.func_data
+                        .dfg_mut()
+                        .new_value()
+                        .binary(BinaryOp::NotEq, lor_value, zero);
+                ctx.instrs.push(result);
+                Some(result)
             }
         }
     }

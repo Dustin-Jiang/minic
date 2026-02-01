@@ -1,6 +1,8 @@
 use koopa::ir::builder_traits::*;
 use koopa::ir::*;
 
+use super::GenerateAst;
+use super::ctx::*;
 use super::stmt::*;
 use super::symbol::*;
 
@@ -33,12 +35,14 @@ impl FuncDef {
         ));
         let func_data = program.func_mut(func);
 
-        let mut bb = func_data
+        let bb = func_data
             .dfg_mut()
             .new_bb()
             .basic_block(Some("%entry".into()));
         func_data.layout_mut().bbs_mut().extend([bb]);
-        self.block.dump(func_data, &mut bb, &mut SymbolMap::new());
+
+        let mut ctx = Ctx::new(bb, func_data);
+        self.block.dump(&mut ctx);
     }
 }
 

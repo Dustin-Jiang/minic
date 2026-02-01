@@ -9,5 +9,5 @@ pub mod variable;
 use ctx::Ctx;
 
 pub(in crate::ast) trait GenerateAst {
-    fn dump(&self, ctx: &mut Ctx);
+    fn dump(&self, ctx: &mut Ctx) -> Option<koopa::ir::Value>;
 }

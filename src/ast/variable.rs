@@ -2,8 +2,10 @@ use koopa::ir::builder::*;
 use koopa::ir::*;
 use std::vec;
 
-use crate::ast::exp::{ConstEval, ConstExp, Exp};
-use crate::ast::symbol::*;
+use super::GenerateAst;
+use super::ctx::*;
+use super::exp::{ConstEval, ConstExp, Exp};
+use super::symbol::*;
 
 #[derive(Debug)]
 pub enum Decl {
@@ -11,15 +13,17 @@ pub enum Decl {
     VarDecl(VarDecl),
 }
 
-impl Decl {
-    pub fn dump(&self, func: &mut FunctionData, decls: &mut SymbolMap) -> Vec<Value> {
+impl GenerateAst for Decl {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
             Decl::ConstDecl(const_decl) => {
-                const_decl.dump(func, decls);
-                vec![]
+                const_decl.dump(ctx);
             }
-            Decl::VarDecl(val_decl) => val_decl.dump(func, decls),
+            Decl::VarDecl(val_decl) => ctx.with_instrs(|ctx| {
+                val_decl.dump(ctx);
+            }),
         }
+        None
     }
 }
 
@@ -29,11 +33,12 @@ pub struct ConstDecl {
     pub const_defs: Vec<ConstDef>,
 }
 
-impl ConstDecl {
-    pub fn dump(&self, func: &mut FunctionData, decls: &mut SymbolMap) {
+impl GenerateAst for ConstDecl {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         for const_def in &self.const_defs {
-            const_def.dump(func, decls);
+            const_def.dump(ctx);
         }
+        None
     }
 }
 
@@ -43,13 +48,12 @@ pub struct VarDecl {
     pub var_defs: Vec<VarDef>,
 }
 
-impl VarDecl {
-    pub fn dump(&self, func: &mut FunctionData, decls: &mut SymbolMap) -> Vec<Value> {
-        let mut instrs: Vec<Value> = vec![];
+impl GenerateAst for VarDecl {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         for var_def in &self.var_defs {
-            instrs.extend(var_def.dump(func, decls));
+            var_def.dump(ctx);
         }
-        return instrs;
+        None
     }
 }
 
@@ -59,22 +63,21 @@ pub struct VarDef {
     pub init_val: Option<InitVal>,
 }
 
-impl VarDef {
-    pub fn dump(&self, func: &mut FunctionData, decls: &mut SymbolMap) -> Vec<Value> {
-        let mut instrs: Vec<Value> = vec![];
-        let id = func.dfg_mut().new_value().alloc(Type::get_i32());
-        instrs.push(id);
-        decls.insert(self.ident.clone(), Symbol::Var(id));
+impl GenerateAst for VarDef {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+        let id = ctx.func_data.dfg_mut().new_value().alloc(Type::get_i32());
+        ctx.instrs.push(id);
+        ctx.decls.insert(self.ident.clone(), Symbol::Var(id));
         if let Some(init_val) = &self.init_val {
             match init_val {
                 InitVal::Exp(exp) => {
-                    let val_id = exp.dump(func, &mut instrs, decls);
-                    let store = func.dfg_mut().new_value().store(val_id, id);
-                    instrs.push(store);
+                    let val_id = exp.dump(ctx).unwrap();
+                    let store = ctx.func_data.dfg_mut().new_value().store(val_id, id);
+                    ctx.instrs.push(store);
                 }
             }
         }
-        return instrs;
+        None
     }
 }
 
@@ -94,10 +97,11 @@ pub struct ConstDef {
     pub const_init_val: ConstInitVal,
 }
 
-impl ConstDef {
-    pub fn dump(&self, func: &mut FunctionData, decls: &mut SymbolMap) {
-        let val = self.const_init_val.eval(decls);
-        decls.insert(self.ident.clone(), Symbol::Const(val));
+impl GenerateAst for ConstDef {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+        let val = self.const_init_val.eval(&ctx.decls);
+        ctx.decls.insert(self.ident.clone(), Symbol::Const(val));
+        None
     }
 }
 

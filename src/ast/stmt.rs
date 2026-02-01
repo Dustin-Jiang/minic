@@ -1,7 +1,9 @@
 use koopa::ir::builder_traits::*;
 use koopa::ir::*;
 
+use super::GenerateAst;
 use super::control::*;
+use super::ctx::*;
 use super::exp::*;
 use super::symbol::*;
 use super::variable::*;
@@ -11,13 +13,14 @@ pub struct Block {
     pub items: Vec<BlockItem>,
 }
 
-impl Block {
-    pub fn dump(&self, func: &mut FunctionData, bb: &mut BasicBlock, decls: &mut SymbolMap) {
-        decls.push_scope();
-        for item in &self.items {
-            item.dump(func, bb, decls);
-        }
-        decls.pop_scope();
+impl GenerateAst for Block {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+        ctx.with_scope(|ctx| {
+            for item in &self.items {
+                item.dump(ctx);
+            }
+        });
+        None
     }
 }
 
@@ -27,19 +30,17 @@ pub enum BlockStmt {
     IfElse(IfElse),
 }
 
-impl BlockStmt {
-    pub fn dump(&self, func: &mut FunctionData, bb: &mut BasicBlock, decls: &mut SymbolMap) {
-        let mut instrs: Vec<Value> = vec![];
-        let base_bb = *bb;
-        match self {
+impl GenerateAst for BlockStmt {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+        ctx.with_instrs(|ctx| match self {
             BlockStmt::Stmt(stmt) => {
-                stmt.dump(func, bb, &mut instrs, decls);
+                stmt.dump(ctx);
             }
             BlockStmt::IfElse(if_else_stmt) => {
-                if_else_stmt.dump(func, bb, &mut instrs, decls);
+                if_else_stmt.dump(ctx);
             }
-        }
-        func.layout_mut().bb_mut(base_bb).insts_mut().extend(instrs);
+        });
+        None
     }
 }
 
@@ -49,14 +50,11 @@ pub enum BlockItem {
     Stmt(BlockStmt),
 }
 
-impl BlockItem {
-    pub fn dump(&self, func: &mut FunctionData, bb: &mut BasicBlock, decls: &mut SymbolMap) {
+impl GenerateAst for BlockItem {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
-            BlockItem::Decl(decl) => {
-                let instrs = decl.dump(func, decls);
-                func.layout_mut().bb_mut(*bb).insts_mut().extend(instrs);
-            }
-            BlockItem::Stmt(stmt) => stmt.dump(func, bb, decls),
+            BlockItem::Decl(decl) => decl.dump(ctx),
+            BlockItem::Stmt(stmt) => stmt.dump(ctx),
         }
     }
 }
@@ -70,24 +68,19 @@ pub enum Stmt {
     If(If),
 }
 
-impl Stmt {
-    pub fn dump(
-        &self,
-        func: &mut FunctionData,
-        bb: &mut BasicBlock,
-        instrs: &mut Vec<Value>,
-        decls: &mut SymbolMap,
-    ) {
+impl GenerateAst for Stmt {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
             Stmt::Assign(lval, exp) => {
-                let val = exp.dump(func, instrs, decls);
+                let val = exp.dump(ctx).unwrap();
                 match lval {
                     LVal::Ident(name) => {
-                        if let Some(symbol) = decls.get(name) {
+                        if let Some(symbol) = ctx.decls.get(name) {
                             match symbol {
                                 Symbol::Var(var_id) => {
-                                    let store = func.dfg_mut().new_value().store(val, *var_id);
-                                    instrs.push(store);
+                                    let store =
+                                        ctx.func_data.dfg_mut().new_value().store(val, *var_id);
+                                    ctx.instrs.push(store);
                                 }
                                 _ => {
                                     panic!("Cannot assign to constant: {}", name);
@@ -101,24 +94,25 @@ impl Stmt {
             }
             Stmt::Exp(opt_exp) => {
                 if let Some(exp) = opt_exp {
-                    exp.dump(func, instrs, decls);
+                    exp.dump(ctx);
                 }
             }
             Stmt::Block(block) => {
-                block.dump(func, bb, decls);
+                block.dump(ctx);
             }
             Stmt::Return(exp) => {
                 let res = if let Some(exp) = exp {
-                    Some(exp.dump(func, instrs, decls))
+                    Some(exp.dump(ctx).unwrap())
                 } else {
                     None
                 };
-                let ret = func.dfg_mut().new_value().ret(res);
-                instrs.push(ret);
+                let ret = ctx.func_data.dfg_mut().new_value().ret(res);
+                ctx.instrs.push(ret);
             }
             Stmt::If(if_stmt) => {
-                if_stmt.dump(func, bb, instrs, decls);
+                if_stmt.dump(ctx);
             }
         };
+        None
     }
 }
