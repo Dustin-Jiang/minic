@@ -2,6 +2,8 @@ use crate::ast::*;
 use crate::ast::exp::*;
 use crate::ast::variable::*;
 use crate::ast::control::*;
+use crate::ast::func::*;
+use crate::ast::stmt::*;
 
 // lalrpop 里的约定
 grammar;

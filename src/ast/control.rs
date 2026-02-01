@@ -1,8 +1,9 @@
 use koopa::ir::builder_traits::*;
 use koopa::ir::*;
 
-use crate::ast::symbol::*;
-use crate::ast::*;
+use super::exp::*;
+use super::stmt::*;
+use super::symbol::*;
 
 #[derive(Debug)]
 pub struct If {
