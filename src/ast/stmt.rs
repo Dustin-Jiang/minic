@@ -32,14 +32,14 @@ pub enum BlockStmt {
 
 impl GenerateAst for BlockStmt {
     fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
-        ctx.with_instrs(|ctx| match self {
+        match self {
             BlockStmt::Stmt(stmt) => {
                 stmt.dump(ctx);
             }
             BlockStmt::IfElse(if_else_stmt) => {
                 if_else_stmt.dump(ctx);
             }
-        });
+        };
         None
     }
 }
@@ -80,7 +80,7 @@ impl GenerateAst for Stmt {
                                 Symbol::Var(var_id) => {
                                     let store =
                                         ctx.func_data.dfg_mut().new_value().store(val, *var_id);
-                                    ctx.instrs.push(store);
+                                    ctx.push_instrs([store]);
                                 }
                                 _ => {
                                     panic!("Cannot assign to constant: {}", name);
@@ -101,13 +101,16 @@ impl GenerateAst for Stmt {
                 block.dump(ctx);
             }
             Stmt::Return(exp) => {
-                let res = if let Some(exp) = exp {
-                    Some(exp.dump(ctx).unwrap())
-                } else {
-                    None
-                };
-                let ret = ctx.func_data.dfg_mut().new_value().ret(res);
-                ctx.instrs.push(ret);
+                if let Some(exp) = exp {
+                    let value = exp.dump(ctx).unwrap();
+                    let ret = ctx
+                        .func_data
+                        .dfg_mut()
+                        .new_value()
+                        .store(value, ctx.ret_val);
+                    let jump = ctx.func_data.dfg_mut().new_value().jump(ctx.ret_bb);
+                    ctx.push_instrs([ret, jump]);
+                }
             }
             Stmt::If(if_stmt) => {
                 if_stmt.dump(ctx);

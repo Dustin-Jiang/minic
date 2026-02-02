@@ -16,13 +16,9 @@ pub enum Decl {
 impl GenerateAst for Decl {
     fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         match self {
-            Decl::ConstDecl(const_decl) => {
-                const_decl.dump(ctx);
-            }
-            Decl::VarDecl(val_decl) => ctx.with_instrs(|ctx| {
-                val_decl.dump(ctx);
-            }),
-        }
+            Decl::ConstDecl(const_decl) => const_decl.dump(ctx),
+            Decl::VarDecl(val_decl) => val_decl.dump(ctx),
+        };
         None
     }
 }
@@ -66,14 +62,14 @@ pub struct VarDef {
 impl GenerateAst for VarDef {
     fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
         let id = ctx.func_data.dfg_mut().new_value().alloc(Type::get_i32());
-        ctx.instrs.push(id);
+        ctx.push_instrs([id]);
         ctx.decls.insert(self.ident.clone(), Symbol::Var(id));
         if let Some(init_val) = &self.init_val {
             match init_val {
                 InitVal::Exp(exp) => {
                     let val_id = exp.dump(ctx).unwrap();
                     let store = ctx.func_data.dfg_mut().new_value().store(val_id, id);
-                    ctx.instrs.push(store);
+                    ctx.push_instrs([store]);
                 }
             }
         }

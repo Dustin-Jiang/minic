@@ -2,10 +2,12 @@ use koopa::ir::entities::ValueData;
 use koopa::ir::*;
 
 type Symbols = std::collections::HashMap<Value, i32>;
+type BasicBlockLabels = std::collections::HashMap<BasicBlock, String>;
 
 pub struct AsmContext<'a> {
     pub symbols: Option<&'a mut Symbols>,
     pub id: Option<Value>,
+    pub bb_labels: BasicBlockLabels,
 }
 
 pub trait GenerateAsm {
@@ -22,6 +24,7 @@ impl GenerateAsm for Program {
         let mut ctx = AsmContext {
             symbols: Some(symbols),
             id: None,
+            bb_labels: BasicBlockLabels::new(),
         };
 
         for &func in self.func_layout() {
@@ -36,11 +39,33 @@ impl GenerateAsm for FunctionData {
         asm.push_str(&format!("  .global {}\n", name));
         asm.push_str(&format!("{}:\n", name));
 
+        let mut id = 0;
+        for (bb, _) in self.layout().bbs() {
+            let bb_data = self.dfg().bb(*bb);
+            let label = match bb_data
+                .name()
+                .as_ref()
+                .unwrap()
+                .trim_start_matches(['@', '%'])
+            {
+                "entry" => "entry".to_string(),
+                "end" => "end".to_string(),
+                label => {
+                    let label_fmt = format!(".L{}_{}", label, id);
+                    id += 1;
+                    label_fmt
+                }
+            };
+            ctx.bb_labels.insert(*bb, label);
+        }
+
         let mut inner = String::new();
         for (bb, node) in self.layout().bbs() {
-            let bb_data = self.dfg().bb(*bb);
-            match bb_data.name().as_ref().unwrap().as_str() {
+            match ctx.bb_labels.get(bb).unwrap().as_str() {
                 "entry" => {}
+                "end" => {
+                    continue;
+                }
                 label => {
                     inner.push_str(&format!("{}:\n", label));
                 }
@@ -51,6 +76,19 @@ impl GenerateAsm for FunctionData {
                 if data.used_by().is_empty() {
                     ctx.id = Some(inst);
                     data.generate(&mut inner, Some(self), ctx);
+                }
+            }
+        }
+
+        for (bb, node) in self.layout().bbs() {
+            if ctx.bb_labels.get(bb).unwrap().as_str() == "end" {
+                inner.push_str("end:\n");
+                for &inst in node.insts().keys() {
+                    let data = self.dfg().value(inst);
+                    if data.used_by().is_empty() {
+                        ctx.id = Some(inst);
+                        data.generate(&mut inner, Some(self), ctx);
+                    }
                 }
             }
         }
@@ -291,11 +329,8 @@ impl GenerateAsm for koopa::ir::values::Branch {
                     }
                 }
 
-                let then_bb = fn_data.dfg().bb(self.true_bb());
-                let else_bb = fn_data.dfg().bb(self.false_bb());
-
-                let then_label = then_bb.name().as_ref().unwrap();
-                let else_label = else_bb.name().as_ref().unwrap();
+                let then_label = ctx.bb_labels.get(&self.true_bb()).unwrap();
+                let else_label = ctx.bb_labels.get(&self.false_bb()).unwrap();
 
                 asm.push_str(&format!("  bnez t0, {}\n", then_label));
                 asm.push_str(&format!("  j {}\n", else_label));
@@ -307,14 +342,8 @@ impl GenerateAsm for koopa::ir::values::Branch {
 
 impl GenerateAsm for koopa::ir::values::Jump {
     fn generate(&self, asm: &mut String, _fn_data: Option<&FunctionData>, ctx: &mut AsmContext) {
-        match _fn_data {
-            Some(fn_data) => {
-                let target_bb = fn_data.dfg().bb(self.target());
-                let target_label = target_bb.name().as_ref().unwrap();
-                asm.push_str(&format!("  j {}\n", target_label));
-            }
-            None => unreachable!(),
-        }
+        let target_label = ctx.bb_labels.get(&self.target()).unwrap();
+        asm.push_str(&format!("  j {}\n", target_label));
     }
 }
 

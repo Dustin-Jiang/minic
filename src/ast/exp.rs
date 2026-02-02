@@ -42,7 +42,7 @@ impl GenerateAst for PrimaryExp {
                             }
                             Symbol::Var(v) => {
                                 let load = ctx.func_data.dfg_mut().new_value().load(*v);
-                                ctx.instrs.push(load);
+                                ctx.push_instrs([load]);
                                 return Some(load);
                             }
                         }
@@ -84,7 +84,7 @@ impl GenerateAst for UnaryExp {
                                 .dfg_mut()
                                 .new_value()
                                 .binary(BinaryOp::Sub, zero, target);
-                        ctx.instrs.push(minus);
+                        ctx.push_instrs([minus]);
                         Some(minus)
                     }
                     UnaryOp::Not => {
@@ -94,7 +94,7 @@ impl GenerateAst for UnaryExp {
                                 .dfg_mut()
                                 .new_value()
                                 .binary(BinaryOp::Eq, zero, target);
-                        ctx.instrs.push(not);
+                        ctx.push_instrs([not]);
                         Some(not)
                     }
                 }
@@ -136,7 +136,7 @@ impl GenerateAst for MulExp {
                             .binary(BinaryOp::Mod, lhs, rhs)
                     }
                 };
-                ctx.instrs.push(mul_value);
+                ctx.push_instrs([mul_value]);
                 Some(mul_value)
             }
         }
@@ -177,7 +177,7 @@ impl GenerateAst for AddExp {
                             .binary(BinaryOp::Sub, lhs, rhs)
                     }
                 };
-                ctx.instrs.push(add_value);
+                ctx.push_instrs([add_value]);
                 Some(add_value)
             }
         }
@@ -225,7 +225,7 @@ impl GenerateAst for RelExp {
                         .new_value()
                         .binary(BinaryOp::Ge, lhs, rhs),
                 };
-                ctx.instrs.push(rel_value);
+                ctx.push_instrs([rel_value]);
                 Some(rel_value)
             }
         }
@@ -266,7 +266,7 @@ impl GenerateAst for EqExp {
                             .binary(BinaryOp::NotEq, lhs, rhs)
                     }
                 };
-                ctx.instrs.push(eq_value);
+                ctx.push_instrs([eq_value]);
                 Some(eq_value)
             }
         }
@@ -299,21 +299,21 @@ impl GenerateAst for LAndExp {
                     .dfg_mut()
                     .new_value()
                     .binary(BinaryOp::NotEq, lhs, zero);
-                ctx.instrs.push(left);
+                ctx.push_instrs([left]);
 
                 let right = ctx
                     .func_data
                     .dfg_mut()
                     .new_value()
                     .binary(BinaryOp::NotEq, rhs, zero);
-                ctx.instrs.push(right);
+                ctx.push_instrs([right]);
 
                 let land_value =
                     ctx.func_data
                         .dfg_mut()
                         .new_value()
                         .binary(BinaryOp::And, left, right);
-                ctx.instrs.push(land_value);
+                ctx.push_instrs([land_value]);
 
                 Some(land_value)
             }
@@ -339,14 +339,14 @@ impl GenerateAst for LOrExp {
                     .dfg_mut()
                     .new_value()
                     .binary(BinaryOp::Or, lhs, rhs);
-                ctx.instrs.push(lor_value);
+                ctx.push_instrs([lor_value]);
                 let zero = ctx.func_data.dfg_mut().new_value().integer(0);
                 let result =
                     ctx.func_data
                         .dfg_mut()
                         .new_value()
                         .binary(BinaryOp::NotEq, lor_value, zero);
-                ctx.instrs.push(result);
+                ctx.push_instrs([result]);
                 Some(result)
             }
         }

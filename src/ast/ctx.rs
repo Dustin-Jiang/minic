@@ -7,16 +7,23 @@ pub struct Ctx<'a> {
     pub decls: SymbolMap,
     pub bb: BasicBlock,
     pub func_data: &'a mut FunctionData,
-    pub instrs: Vec<Value>,
+    pub ret_val: Value,
+    pub ret_bb: BasicBlock,
 }
 
 impl<'a> Ctx<'a> {
-    pub fn new(bb: BasicBlock, func_data: &'a mut FunctionData) -> Self {
+    pub fn new(
+        bb: BasicBlock,
+        func_data: &'a mut FunctionData,
+        ret_val: Value,
+        ret_bb: BasicBlock,
+    ) -> Self {
         Ctx {
             decls: SymbolMap::new(),
             bb,
             func_data,
-            instrs: vec![],
+            ret_val,
+            ret_bb,
         }
     }
 
@@ -33,21 +40,11 @@ impl<'a> Ctx<'a> {
         self.bb = old_bb;
     }
 
-    /// Execute `f` with an empty instruction list,
-    /// then append the generated instructions to
-    /// the current basic block **when calling**.
-    pub fn with_instrs(&mut self, f: impl FnOnce(&mut Self)) {
-        let curr_bb = self.bb;
-        let curr_instrs = self.instrs.clone();
-
-        self.instrs = Vec::new();
-        f(self);
+    pub fn push_instrs<I: IntoIterator<Item = Value>>(&mut self, instrs: I) {
         self.func_data
             .layout_mut()
-            .bb_mut(curr_bb)
+            .bb_mut(self.bb)
             .insts_mut()
-            .extend(self.instrs.clone());
-
-        self.instrs = curr_instrs;
+            .extend(instrs);
     }
 }

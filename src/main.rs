@@ -57,6 +57,7 @@ fn output_asm(prog: &koopa::ir::Program, output: &str) -> Result<()> {
         &mut asm::AsmContext {
             symbols: None,
             id: None,
+            bb_labels: std::collections::HashMap::new(),
         },
     );
     println!("{}", asm);

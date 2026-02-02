@@ -20,23 +20,21 @@ impl GenerateAst for If {
             .func_data
             .dfg_mut()
             .new_bb()
-            .basic_block(Some("%then".into()));
+            .basic_block(Some("%if_then".into()));
         let end_bb = ctx
             .func_data
             .dfg_mut()
             .new_bb()
-            .basic_block(Some("%end".into()));
+            .basic_block(Some("%if_end".into()));
         ctx.func_data
             .layout_mut()
             .bbs_mut()
             .extend([then_bb, end_bb]);
 
         ctx.with_bb(then_bb, |ctx| {
-            ctx.with_instrs(|ctx| {
-                self.then_stmt.dump(ctx);
-                let jump = ctx.func_data.dfg_mut().new_value().jump(end_bb);
-                ctx.instrs.push(jump);
-            });
+            self.then_stmt.dump(ctx);
+            let jump = ctx.func_data.dfg_mut().new_value().jump(end_bb);
+            ctx.push_instrs([jump]);
         });
 
         let branch = ctx
@@ -45,7 +43,7 @@ impl GenerateAst for If {
             .new_value()
             .branch(cond_value, then_bb, end_bb);
 
-        ctx.instrs.push(branch);
+        ctx.push_instrs([branch]);
         ctx.bb = end_bb;
 
         None
@@ -67,17 +65,17 @@ impl GenerateAst for IfElse {
             .func_data
             .dfg_mut()
             .new_bb()
-            .basic_block(Some("%then".into()));
+            .basic_block(Some("%if_then".into()));
         let else_bb = ctx
             .func_data
             .dfg_mut()
             .new_bb()
-            .basic_block(Some("%else".into()));
+            .basic_block(Some("%if_else".into()));
         let end_bb = ctx
             .func_data
             .dfg_mut()
             .new_bb()
-            .basic_block(Some("%end".into()));
+            .basic_block(Some("%if_end".into()));
 
         ctx.func_data
             .layout_mut()
@@ -85,19 +83,15 @@ impl GenerateAst for IfElse {
             .extend([then_bb, else_bb, end_bb]);
 
         ctx.with_bb(then_bb, |ctx| {
-            ctx.with_instrs(|ctx| {
-                self.then_stmt.dump(ctx);
-                let jump = ctx.func_data.dfg_mut().new_value().jump(end_bb);
-                ctx.instrs.push(jump);
-            });
+            self.then_stmt.dump(ctx);
+            let jump = ctx.func_data.dfg_mut().new_value().jump(end_bb);
+            ctx.push_instrs([jump]);
         });
 
         ctx.with_bb(else_bb, |ctx| {
-            ctx.with_instrs(|ctx| {
-                self.else_stmt.dump(ctx);
-                let jump = ctx.func_data.dfg_mut().new_value().jump(end_bb);
-                ctx.instrs.push(jump);
-            });
+            self.else_stmt.dump(ctx);
+            let jump = ctx.func_data.dfg_mut().new_value().jump(end_bb);
+            ctx.push_instrs([jump]);
         });
 
         let branch = ctx
@@ -106,7 +100,7 @@ impl GenerateAst for IfElse {
             .new_value()
             .branch(cond_value, then_bb, else_bb);
 
-        ctx.instrs.push(branch);
+        ctx.push_instrs([branch]);
         ctx.bb = end_bb;
 
         None

@@ -35,13 +35,35 @@ impl FuncDef {
         ));
         let func_data = program.func_mut(func);
 
-        let bb = func_data
+        let entry_bb = func_data
             .dfg_mut()
             .new_bb()
             .basic_block(Some("%entry".into()));
-        func_data.layout_mut().bbs_mut().extend([bb]);
+        let ret_bb = func_data
+            .dfg_mut()
+            .new_bb()
+            .basic_block(Some("%end".into()));
 
-        let mut ctx = Ctx::new(bb, func_data);
+        func_data.layout_mut().bbs_mut().extend([entry_bb, ret_bb]);
+
+        let zero = func_data.dfg_mut().new_value().integer(0);
+        let ret_var = func_data.dfg_mut().new_value().alloc(Type::get_i32());
+        let store = func_data.dfg_mut().new_value().store(zero, ret_var);
+        func_data
+            .layout_mut()
+            .bb_mut(entry_bb)
+            .insts_mut()
+            .extend([ret_var, store]);
+
+        let ret_val = func_data.dfg_mut().new_value().load(ret_var);
+        let ret = func_data.dfg_mut().new_value().ret(Some(ret_val));
+        func_data
+            .layout_mut()
+            .bb_mut(ret_bb)
+            .insts_mut()
+            .extend([ret_val, ret]);
+
+        let mut ctx = Ctx::new(entry_bb, func_data, ret_var, ret_bb);
         self.block.dump(&mut ctx);
     }
 }
