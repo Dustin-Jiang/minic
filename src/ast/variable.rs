@@ -1,6 +1,5 @@
 use koopa::ir::builder::*;
 use koopa::ir::*;
-use std::vec;
 
 use super::GenerateAst;
 use super::ctx::*;

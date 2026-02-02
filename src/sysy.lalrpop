@@ -1,4 +1,3 @@
-use crate::ast::*;
 use crate::ast::exp::*;
 use crate::ast::variable::*;
 use crate::ast::control::*;
@@ -35,7 +34,7 @@ Block: Block = "{" <items: BlockItem*> "}" => Block { items };
 
 BlockItem: BlockItem = {
   <decl: Decl> => BlockItem::Decl(<>),
-  <stmt: BlockStmt> => BlockItem::Stmt(<>),
+  <stmt: Stmt> => BlockItem::Stmt(<>),
 }
 
 Decl: Decl = {
@@ -71,34 +70,39 @@ VarDef: VarDef = {
 
 InitVal: InitVal = <exp: Exp> => InitVal::Exp(<>);
 
-BlockStmt: BlockStmt = {
-  Stmt => BlockStmt::Stmt(<>),
-  IfElse => BlockStmt::IfElse(<>),
-};
-
 Stmt: Stmt = {
+  OpenStmt => <>,
+  MatchedStmt => <>,
+}
+
+MatchedStmt: Stmt = {
   <lval: LVal> "=" <exp: Exp> ";" => Stmt::Assign(
     lval,
     exp,
   ),
   <block: Block> => Stmt::Block(<>),
   <exp: Exp?> ";" => Stmt::Exp(<>),
-  If => Stmt::If(<>),
+  "if" "(" <cond_exp: Exp> ")" <then_stmt: MatchedStmt> "else" <else_stmt: MatchedStmt> => Stmt::IfElse(IfElse {
+    cond_exp,
+    then_stmt: Box::new(then_stmt),
+    else_stmt: Box::new(else_stmt),
+  }),
   "return" <exp: Exp?> ";" => Stmt::Return(<>)
 };
 
-If: If = "if" "(" <cond_exp: Exp> ")" <then_stmt: Stmt> => If {
-  cond_exp,
-  then_stmt: Box::new(then_stmt),
+OpenStmt: Stmt = {
+  "if" "(" <cond_exp: Exp> ")" <then_stmt: Stmt> => Stmt::If(If {
+    cond_exp,
+    then_stmt: Box::new(then_stmt),
+  }),
+  "if" "(" <cond_exp: Exp> ")" <then_stmt: MatchedStmt> "else" <else_stmt: OpenStmt> => Stmt::IfElse(IfElse{
+    cond_exp,
+    then_stmt: Box::new(then_stmt),
+    else_stmt: Box::new(else_stmt),
+  }),
 };
 
-IfElse: IfElse = "if" "(" <cond_exp: Exp> ")" <then_stmt: Stmt> "else" <else_stmt: Stmt> => IfElse {
-  cond_exp,
-  then_stmt: Box::new(then_stmt),
-  else_stmt: Box::new(else_stmt),
-};
-
-Exp: Exp = <lorExp: LOrExp> => Exp::LOr(<>);
+Exp: Exp = <lor_exp: LOrExp> => Exp::LOr(<>);
 
 PrimaryExp: PrimaryExp = {
   "(" <exp: Exp> ")" => PrimaryExp::Exp(<>),
@@ -107,16 +111,16 @@ PrimaryExp: PrimaryExp = {
 }
 
 UnaryExp: UnaryExp = {
-  <primaryExp: PrimaryExp> => UnaryExp::Primary(Box::new(<>)),
-  "+" <unaryExp: UnaryExp> => UnaryExp::Unary(
+  <primary_exp: PrimaryExp> => UnaryExp::Primary(Box::new(<>)),
+  "+" <unary_exp: UnaryExp> => UnaryExp::Unary(
     UnaryOp::Plus,
     Box::new(<>) ,
   ),
-  "-" <unaryExp: UnaryExp> => UnaryExp::Unary(
+  "-" <unary_exp: UnaryExp> => UnaryExp::Unary(
     UnaryOp::Minus,
     Box::new(<>) ,
   ),
-  "!" <unaryExp: UnaryExp> => UnaryExp::Unary(
+  "!" <unary_exp: UnaryExp> => UnaryExp::Unary(
     UnaryOp::Not,
     Box::new(<>) ,
   ),
@@ -138,7 +142,7 @@ MulExp: MulExp = {
     MulOp::Mod,
     Box::new(rhs),
   ),
-  <unaryExp: UnaryExp> => MulExp::UnaryExp(Box::new(<>)),
+  <unary_exp: UnaryExp> => MulExp::UnaryExp(Box::new(<>)),
 }
 
 AddExp: AddExp = {
@@ -152,7 +156,7 @@ AddExp: AddExp = {
     AddOp::Minus,
     Box::new(rhs),
   ),
-  <mulExp: MulExp> => AddExp::MulExp(Box::new(<>)),
+  <mul_exp: MulExp> => AddExp::MulExp(Box::new(<>)),
 }
 
 RelExp: RelExp = {
@@ -176,7 +180,7 @@ RelExp: RelExp = {
     RelOp::Ge,
     Box::new(rhs),
   ),
-  <addExp: AddExp> => RelExp::AddExp(Box::new(<>)),
+  <add_exp: AddExp> => RelExp::AddExp(Box::new(<>)),
 }
 
 EqExp: EqExp = {
@@ -190,7 +194,7 @@ EqExp: EqExp = {
     EqOp::Neq,
     Box::new(rhs),
   ),
-  <relExp: RelExp> => EqExp::RelExp(Box::new(<>)),
+  <rel_exp: RelExp> => EqExp::RelExp(Box::new(<>)),
 }
 
 LAndExp: LAndExp = {
@@ -198,7 +202,7 @@ LAndExp: LAndExp = {
     Box::new(lhs),
     Box::new(rhs),
   ),
-  <eqExp: EqExp> => LAndExp::EqExp(Box::new(<>)),
+  <eq_exp: EqExp> => LAndExp::EqExp(Box::new(<>)),
 }
 
 LOrExp: LOrExp = {
@@ -206,7 +210,7 @@ LOrExp: LOrExp = {
     Box::new(lhs),
     Box::new(rhs),
   ),
-  <lAndExp: LAndExp> => LOrExp::LAndExp(Box::new(<>)),
+  <land_exp: LAndExp> => LOrExp::LAndExp(Box::new(<>)),
 }
 
 // 一些类型的定义

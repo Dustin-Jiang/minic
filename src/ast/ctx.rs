@@ -1,4 +1,3 @@
-use koopa::ir::builder::*;
 use koopa::ir::*;
 
 use super::symbol::*;

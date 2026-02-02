@@ -4,7 +4,6 @@ use koopa::ir::*;
 use super::GenerateAst;
 use super::ctx::*;
 use super::stmt::*;
-use super::symbol::*;
 
 #[derive(Debug)]
 pub struct CompUnit {

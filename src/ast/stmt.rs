@@ -25,29 +25,9 @@ impl GenerateAst for Block {
 }
 
 #[derive(Debug)]
-pub enum BlockStmt {
-    Stmt(Stmt),
-    IfElse(IfElse),
-}
-
-impl GenerateAst for BlockStmt {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
-        match self {
-            BlockStmt::Stmt(stmt) => {
-                stmt.dump(ctx);
-            }
-            BlockStmt::IfElse(if_else_stmt) => {
-                if_else_stmt.dump(ctx);
-            }
-        };
-        None
-    }
-}
-
-#[derive(Debug)]
 pub enum BlockItem {
     Decl(Decl),
-    Stmt(BlockStmt),
+    Stmt(Stmt),
 }
 
 impl GenerateAst for BlockItem {
@@ -66,6 +46,7 @@ pub enum Stmt {
     Block(Block),
     Return(Option<Exp>),
     If(If),
+    IfElse(IfElse),
 }
 
 impl GenerateAst for Stmt {
@@ -114,6 +95,9 @@ impl GenerateAst for Stmt {
             }
             Stmt::If(if_stmt) => {
                 if_stmt.dump(ctx);
+            }
+            Stmt::IfElse(if_else_stmt) => {
+                if_else_stmt.dump(ctx);
             }
         };
         None
