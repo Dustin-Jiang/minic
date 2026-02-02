@@ -2,12 +2,19 @@ use koopa::ir::*;
 
 use super::symbol::*;
 
+#[derive(Clone, Copy)]
+pub(in crate::ast) struct LoopCtx {
+    pub entry_bb: BasicBlock,
+    pub end_bb: BasicBlock,
+}
+
 pub struct Ctx<'a> {
     pub decls: SymbolMap,
     pub bb: BasicBlock,
     pub func_data: &'a mut FunctionData,
     pub ret_val: Value,
     pub ret_bb: BasicBlock,
+    loop_ctx: Option<LoopCtx>,
 }
 
 impl<'a> Ctx<'a> {
@@ -23,6 +30,7 @@ impl<'a> Ctx<'a> {
             func_data,
             ret_val,
             ret_bb,
+            loop_ctx: None,
         }
     }
 
@@ -45,5 +53,21 @@ impl<'a> Ctx<'a> {
             .bb_mut(self.bb)
             .insts_mut()
             .extend(instrs);
+    }
+
+    pub fn with_loop(
+        &mut self,
+        entry_bb: BasicBlock,
+        end_bb: BasicBlock,
+        f: impl FnOnce(&mut Self),
+    ) {
+        let old_loop_ctx = self.loop_ctx.take();
+        self.loop_ctx = Some(LoopCtx { entry_bb, end_bb });
+        f(self);
+        self.loop_ctx = old_loop_ctx;
+    }
+
+    pub fn loop_ctx(&self) -> Option<LoopCtx> {
+        self.loop_ctx
     }
 }

@@ -87,7 +87,9 @@ MatchedStmt: Stmt = {
     then_stmt: Box::new(then_stmt),
     else_stmt: Box::new(else_stmt),
   }),
-  "return" <exp: Exp?> ";" => Stmt::Return(<>)
+  "return" <exp: Exp?> ";" => Stmt::Return(<>),
+  "break" ";" => Stmt::Break(Break {}),
+  "continue" ";" => Stmt::Continue(Continue {}),
 };
 
 OpenStmt: Stmt = {
@@ -99,6 +101,10 @@ OpenStmt: Stmt = {
     cond_exp,
     then_stmt: Box::new(then_stmt),
     else_stmt: Box::new(else_stmt),
+  }),
+  "while" "(" <cond_exp: Exp> ")" <body_stmt: Stmt> => Stmt::While(While {
+    cond_exp,
+    body_stmt: Box::new(body_stmt),
   }),
 };
 

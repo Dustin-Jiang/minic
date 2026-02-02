@@ -106,3 +106,88 @@ impl GenerateAst for IfElse {
         None
     }
 }
+
+#[derive(Debug)]
+pub struct While {
+    pub cond_exp: Exp,
+    pub body_stmt: Box<Stmt>,
+}
+
+impl GenerateAst for While {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+        let entry_bb = ctx
+            .func_data
+            .dfg_mut()
+            .new_bb()
+            .basic_block(Some("%while_entry".into()));
+        let body_bb = ctx
+            .func_data
+            .dfg_mut()
+            .new_bb()
+            .basic_block(Some("%while_body".into()));
+        let end_bb = ctx
+            .func_data
+            .dfg_mut()
+            .new_bb()
+            .basic_block(Some("%while_end".into()));
+
+        ctx.func_data
+            .layout_mut()
+            .bbs_mut()
+            .extend([entry_bb, body_bb, end_bb]);
+
+        let jump_entry = ctx.func_data.dfg_mut().new_value().jump(entry_bb);
+        ctx.push_instrs([jump_entry]);
+
+        ctx.with_bb(entry_bb, |ctx| {
+            let cond_value = self.cond_exp.dump(ctx).unwrap();
+            let branch = ctx
+                .func_data
+                .dfg_mut()
+                .new_value()
+                .branch(cond_value, body_bb, end_bb);
+            ctx.push_instrs([branch]);
+        });
+
+        ctx.with_bb(body_bb, |ctx| {
+            ctx.with_loop(entry_bb, end_bb, |ctx| {
+                self.body_stmt.dump(ctx);
+                let jump_entry = ctx.func_data.dfg_mut().new_value().jump(entry_bb);
+                ctx.push_instrs([jump_entry]);
+            });
+        });
+
+        ctx.bb = end_bb;
+        None
+    }
+}
+
+#[derive(Debug)]
+pub struct Break;
+
+impl GenerateAst for Break {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+        if let Some(loop_ctx) = ctx.loop_ctx() {
+            let jump = ctx.func_data.dfg_mut().new_value().jump(loop_ctx.end_bb);
+            ctx.push_instrs([jump]);
+        } else {
+            panic!("'break' used outside of a loop");
+        }
+        None
+    }
+}
+
+#[derive(Debug)]
+pub struct Continue;
+
+impl GenerateAst for Continue {
+    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+        if let Some(loop_ctx) = ctx.loop_ctx() {
+            let jump = ctx.func_data.dfg_mut().new_value().jump(loop_ctx.entry_bb);
+            ctx.push_instrs([jump]);
+        } else {
+            panic!("'continue' used outside of a loop");
+        }
+        None
+    }
+}

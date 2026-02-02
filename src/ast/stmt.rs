@@ -47,6 +47,9 @@ pub enum Stmt {
     Return(Option<Exp>),
     If(If),
     IfElse(IfElse),
+    While(While),
+    Break(Break),
+    Continue(Continue),
 }
 
 impl GenerateAst for Stmt {
@@ -99,7 +102,16 @@ impl GenerateAst for Stmt {
             Stmt::IfElse(if_else_stmt) => {
                 if_else_stmt.dump(ctx);
             }
-        };
+            Stmt::While(while_stmt) => {
+                while_stmt.dump(ctx);
+            }
+            Stmt::Break(break_stmt) => {
+                break_stmt.dump(ctx);
+            }
+            Stmt::Continue(continue_stmt) => {
+                continue_stmt.dump(ctx);
+            }
+        }
         None
     }
 }
