@@ -290,32 +290,55 @@ impl GenerateAst for LAndExp {
         match self {
             LAndExp::EqExp(eq) => eq.dump(ctx),
             LAndExp::LAndExp(left, right) => {
-                let lhs = left.dump(ctx).unwrap();
-                let rhs = right.dump(ctx).unwrap();
-
                 let zero = ctx.func_data.dfg_mut().new_value().integer(0);
-                let left = ctx
-                    .func_data
-                    .dfg_mut()
-                    .new_value()
-                    .binary(BinaryOp::NotEq, lhs, zero);
-                ctx.push_instrs([left]);
+                let result = ctx.func_data.dfg_mut().new_value().alloc(Type::get_i32());
+                let init_result = ctx.func_data.dfg_mut().new_value().store(zero, result);
+                ctx.push_instrs([result, init_result]);
 
-                let right = ctx
-                    .func_data
-                    .dfg_mut()
-                    .new_value()
-                    .binary(BinaryOp::NotEq, rhs, zero);
-                ctx.push_instrs([right]);
-
-                let land_value =
+                let lhs = left.dump(ctx).unwrap();
+                let lhs_cmp =
                     ctx.func_data
                         .dfg_mut()
                         .new_value()
-                        .binary(BinaryOp::And, left, right);
-                ctx.push_instrs([land_value]);
+                        .binary(BinaryOp::NotEq, lhs, zero);
 
-                Some(land_value)
+                let then_bb = ctx
+                    .func_data
+                    .dfg_mut()
+                    .new_bb()
+                    .basic_block(Some("%land_then".to_string()));
+                let end_bb = ctx
+                    .func_data
+                    .dfg_mut()
+                    .new_bb()
+                    .basic_block(Some("%land_end".to_string()));
+                ctx.func_data
+                    .layout_mut()
+                    .bbs_mut()
+                    .extend([then_bb, end_bb]);
+
+                ctx.with_bb(then_bb, |ctx| {
+                    let rhs = right.dump(ctx).unwrap();
+                    let rhs_cmp =
+                        ctx.func_data
+                            .dfg_mut()
+                            .new_value()
+                            .binary(BinaryOp::NotEq, rhs, zero);
+                    let store_result = ctx.func_data.dfg_mut().new_value().store(rhs_cmp, result);
+                    ctx.push_instrs([rhs_cmp, store_result]);
+                });
+
+                let br_instr = ctx
+                    .func_data
+                    .dfg_mut()
+                    .new_value()
+                    .branch(lhs_cmp, then_bb, end_bb);
+                ctx.push_instrs([br_instr]);
+
+                ctx.bb = end_bb;
+                let load_result = ctx.func_data.dfg_mut().new_value().load(result);
+                ctx.push_instrs([load_result]);
+                Some(load_result)
             }
         }
     }
@@ -332,22 +355,58 @@ impl GenerateAst for LOrExp {
         match self {
             LOrExp::LAndExp(land) => land.dump(ctx),
             LOrExp::LOrExp(left, right) => {
+                let zero = ctx.func_data.dfg_mut().new_value().integer(0);
+                let one = ctx.func_data.dfg_mut().new_value().integer(1);
+                let result = ctx.func_data.dfg_mut().new_value().alloc(Type::get_i32());
+                let init_result = ctx.func_data.dfg_mut().new_value().store(one, result);
+                ctx.push_instrs([result, init_result]);
+
                 let lhs = left.dump(ctx).unwrap();
-                let rhs = right.dump(ctx).unwrap();
-                let lor_value = ctx
+                let lhs_cmp = ctx
                     .func_data
                     .dfg_mut()
                     .new_value()
-                    .binary(BinaryOp::Or, lhs, rhs);
-                ctx.push_instrs([lor_value]);
-                let zero = ctx.func_data.dfg_mut().new_value().integer(0);
-                let result =
-                    ctx.func_data
-                        .dfg_mut()
-                        .new_value()
-                        .binary(BinaryOp::NotEq, lor_value, zero);
-                ctx.push_instrs([result]);
-                Some(result)
+                    .binary(BinaryOp::Eq, lhs, zero);
+
+                let then_block = ctx
+                    .func_data
+                    .dfg_mut()
+                    .new_bb()
+                    .basic_block(Some("%lor_then".to_string()));
+                let end_block = ctx
+                    .func_data
+                    .dfg_mut()
+                    .new_bb()
+                    .basic_block(Some("%lor_end".to_string()));
+
+                ctx.func_data
+                    .layout_mut()
+                    .bbs_mut()
+                    .extend([then_block, end_block]);
+
+                ctx.with_bb(then_block, |ctx| {
+                    let rhs = right.dump(ctx).unwrap();
+                    let rhs_cmp =
+                        ctx.func_data
+                            .dfg_mut()
+                            .new_value()
+                            .binary(BinaryOp::NotEq, rhs, zero);
+                    let store_result = ctx.func_data.dfg_mut().new_value().store(rhs_cmp, result);
+                    ctx.push_instrs([rhs_cmp, store_result]);
+                });
+
+                let br_instr = ctx
+                    .func_data
+                    .dfg_mut()
+                    .new_value()
+                    .branch(lhs_cmp, then_block, end_block);
+                ctx.push_instrs([br_instr]);
+
+                ctx.bb = end_block;
+
+                let load_result = ctx.func_data.dfg_mut().new_value().load(result);
+                ctx.push_instrs([load_result]);
+                Some(load_result)
             }
         }
     }
