@@ -1,5 +1,6 @@
 use asm::GenerateAsm;
 use koopa::back::KoopaGenerator;
+use koopa::ir::Program;
 use lalrpop_util::lalrpop_mod;
 use std::env::args;
 use std::fs::read_to_string;
@@ -31,7 +32,8 @@ fn main() -> Result<()> {
     println!("{:#?}", ast);
 
     // 解析为Koopa IR
-    let prog = ast.dump();
+    let mut prog = Program::new();
+    ast.dump(&mut prog, &mut ast::ctx::Ctx::new());
 
     match mode.as_str() {
         "-koopa" => output_ir(&prog, &output)?,

@@ -12,11 +12,11 @@ pub enum Decl {
     VarDecl(VarDecl),
 }
 
-impl GenerateAst for Decl {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for Decl {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         match self {
-            Decl::ConstDecl(const_decl) => const_decl.dump(ctx),
-            Decl::VarDecl(val_decl) => val_decl.dump(ctx),
+            Decl::ConstDecl(const_decl) => const_decl.dump(program, ctx),
+            Decl::VarDecl(val_decl) => val_decl.dump(program, ctx),
         };
         None
     }
@@ -28,10 +28,10 @@ pub struct ConstDecl {
     pub const_defs: Vec<ConstDef>,
 }
 
-impl GenerateAst for ConstDecl {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for ConstDecl {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         for const_def in &self.const_defs {
-            const_def.dump(ctx);
+            const_def.dump(program, ctx);
         }
         None
     }
@@ -43,10 +43,10 @@ pub struct VarDecl {
     pub var_defs: Vec<VarDef>,
 }
 
-impl GenerateAst for VarDecl {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for VarDecl {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         for var_def in &self.var_defs {
-            var_def.dump(ctx);
+            var_def.dump(program, ctx);
         }
         None
     }
@@ -58,17 +58,17 @@ pub struct VarDef {
     pub init_val: Option<InitVal>,
 }
 
-impl GenerateAst for VarDef {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
-        let id = ctx.func_data.dfg_mut().new_value().alloc(Type::get_i32());
-        ctx.push_instrs([id]);
-        ctx.decls.insert(self.ident.clone(), Symbol::Var(id));
+impl<'ctx> GenerateAst<'ctx> for VarDef {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
+        let id = ctx.func_ctx().new_value(program).alloc(Type::get_i32());
+        ctx.func_ctx().push_instrs(program, [id]);
+        ctx.vars.insert(self.ident.clone(), Symbol::Var(id));
         if let Some(init_val) = &self.init_val {
             match init_val {
                 InitVal::Exp(exp) => {
-                    let val_id = exp.dump(ctx).unwrap();
-                    let store = ctx.func_data.dfg_mut().new_value().store(val_id, id);
-                    ctx.push_instrs([store]);
+                    let val_id = exp.dump(program, ctx).unwrap();
+                    let store = ctx.func_ctx().new_value(program).store(val_id, id);
+                    ctx.func_ctx().push_instrs(program, [store]);
                 }
             }
         }
@@ -92,10 +92,10 @@ pub struct ConstDef {
     pub const_init_val: ConstInitVal,
 }
 
-impl GenerateAst for ConstDef {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
-        let val = self.const_init_val.eval(&ctx.decls);
-        ctx.decls.insert(self.ident.clone(), Symbol::Const(val));
+impl<'ctx> GenerateAst<'ctx> for ConstDef {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
+        let val = self.const_init_val.eval(&ctx.vars);
+        ctx.vars.insert(self.ident.clone(), Symbol::Const(val));
         None
     }
 }

@@ -13,11 +13,11 @@ pub struct Block {
     pub items: Vec<BlockItem>,
 }
 
-impl GenerateAst for Block {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for Block {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         ctx.with_scope(|ctx| {
             for item in &self.items {
-                item.dump(ctx);
+                item.dump(program, ctx);
             }
         });
         None
@@ -30,11 +30,11 @@ pub enum BlockItem {
     Stmt(Stmt),
 }
 
-impl GenerateAst for BlockItem {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for BlockItem {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         match self {
-            BlockItem::Decl(decl) => decl.dump(ctx),
-            BlockItem::Stmt(stmt) => stmt.dump(ctx),
+            BlockItem::Decl(decl) => decl.dump(program, ctx),
+            BlockItem::Stmt(stmt) => stmt.dump(program, ctx),
         }
     }
 }
@@ -52,19 +52,23 @@ pub enum Stmt {
     Continue(Continue),
 }
 
-impl GenerateAst for Stmt {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for Stmt {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         match self {
             Stmt::Assign(lval, exp) => {
-                let val = exp.dump(ctx).unwrap();
+                let val = exp.dump(program, ctx).unwrap();
                 match lval {
                     LVal::Ident(name) => {
-                        if let Some(symbol) = ctx.decls.get(name) {
+                        if let Some(symbol) = ctx.vars.get(name).copied() {
                             match symbol {
                                 Symbol::Var(var_id) => {
-                                    let store =
-                                        ctx.func_data.dfg_mut().new_value().store(val, *var_id);
-                                    ctx.push_instrs([store]);
+                                    let store = ctx
+                                        .func_ctx()
+                                        .func_data(program)
+                                        .dfg_mut()
+                                        .new_value()
+                                        .store(val, var_id);
+                                    ctx.func_ctx().push_instrs(program, [store]);
                                 }
                                 _ => {
                                     panic!("Cannot assign to constant: {}", name);
@@ -78,38 +82,40 @@ impl GenerateAst for Stmt {
             }
             Stmt::Exp(opt_exp) => {
                 if let Some(exp) = opt_exp {
-                    exp.dump(ctx);
+                    exp.dump(program, ctx);
                 }
             }
             Stmt::Block(block) => {
-                block.dump(ctx);
+                block.dump(program, ctx);
             }
             Stmt::Return(exp) => {
                 if let Some(exp) = exp {
-                    let value = exp.dump(ctx).unwrap();
+                    let value = exp.dump(program, ctx).unwrap();
                     let ret = ctx
-                        .func_data
-                        .dfg_mut()
-                        .new_value()
-                        .store(value, ctx.ret_val);
-                    let jump = ctx.func_data.dfg_mut().new_value().jump(ctx.ret_bb);
-                    ctx.push_instrs([ret, jump]);
+                        .func_ctx()
+                        .new_value(program)
+                        .store(value, ctx.func_ctx().ret_var);
+                    let jump = ctx
+                        .func_ctx()
+                        .new_value(program)
+                        .jump(ctx.func_ctx().ret_bb);
+                    ctx.func_ctx().push_instrs(program, [ret, jump]);
                 }
             }
             Stmt::If(if_stmt) => {
-                if_stmt.dump(ctx);
+                if_stmt.dump(program, ctx);
             }
             Stmt::IfElse(if_else_stmt) => {
-                if_else_stmt.dump(ctx);
+                if_else_stmt.dump(program, ctx);
             }
             Stmt::While(while_stmt) => {
-                while_stmt.dump(ctx);
+                while_stmt.dump(program, ctx);
             }
             Stmt::Break(break_stmt) => {
-                break_stmt.dump(ctx);
+                break_stmt.dump(program, ctx);
             }
             Stmt::Continue(continue_stmt) => {
-                continue_stmt.dump(ctx);
+                continue_stmt.dump(program, ctx);
             }
         }
         None

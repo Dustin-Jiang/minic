@@ -1,4 +1,7 @@
-use koopa::ir::*;
+use koopa::ir::{
+    builder::{BasicBlockBuilder, LocalBuilder},
+    *,
+};
 
 use super::symbol::*;
 
@@ -8,66 +11,97 @@ pub(in crate::ast) struct LoopCtx {
     pub end_bb: BasicBlock,
 }
 
-pub struct Ctx<'a> {
-    pub decls: SymbolMap,
-    pub bb: BasicBlock,
-    pub func_data: &'a mut FunctionData,
-    pub ret_val: Value,
+pub(in crate::ast) struct FuncCtx {
+    bb: BasicBlock,
+    pub func: Function,
+    pub ret_var: Value,
     pub ret_bb: BasicBlock,
     loop_ctx: Option<LoopCtx>,
 }
 
-impl<'a> Ctx<'a> {
-    pub fn new(
-        bb: BasicBlock,
-        func_data: &'a mut FunctionData,
-        ret_val: Value,
-        ret_bb: BasicBlock,
-    ) -> Self {
-        Ctx {
-            decls: SymbolMap::new(),
+impl FuncCtx {
+    pub fn new(bb: BasicBlock, func: Function, ret_var: Value, ret_bb: BasicBlock) -> Self {
+        FuncCtx {
             bb,
-            func_data,
-            ret_val,
+            func,
+            ret_var,
             ret_bb,
             loop_ctx: None,
         }
     }
 
-    pub fn with_scope(&mut self, f: impl FnOnce(&mut Self)) {
-        self.decls.push_scope();
-        f(self);
-        self.decls.pop_scope();
+    pub fn func_data<'a>(&mut self, program: &'a mut Program) -> &'a mut FunctionData {
+        program.func_mut(self.func)
     }
 
-    pub fn with_bb(&mut self, bb: BasicBlock, f: impl FnOnce(&mut Self)) {
-        let old_bb = self.bb;
+    pub fn push_bb(&mut self, bb: BasicBlock) {
         self.bb = bb;
-        f(self);
-        self.bb = old_bb;
     }
 
-    pub fn push_instrs<I: IntoIterator<Item = Value>>(&mut self, instrs: I) {
-        self.func_data
+    pub fn push_instrs<I: IntoIterator<Item = Value>>(&mut self, program: &mut Program, instrs: I) {
+        self.func_data(program)
             .layout_mut()
             .bb_mut(self.bb)
             .insts_mut()
             .extend(instrs);
     }
 
-    pub fn with_loop(
-        &mut self,
-        entry_bb: BasicBlock,
-        end_bb: BasicBlock,
-        f: impl FnOnce(&mut Self),
-    ) {
+    pub fn push_loop(&mut self, loop_ctx: Option<LoopCtx>) -> Option<LoopCtx> {
         let old_loop_ctx = self.loop_ctx.take();
-        self.loop_ctx = Some(LoopCtx { entry_bb, end_bb });
-        f(self);
+        self.loop_ctx = loop_ctx;
+        old_loop_ctx
+    }
+
+    pub fn pop_loop(&mut self, old_loop_ctx: Option<LoopCtx>) {
         self.loop_ctx = old_loop_ctx;
     }
 
     pub fn loop_ctx(&self) -> Option<LoopCtx> {
         self.loop_ctx
+    }
+
+    pub fn new_bb(&mut self, program: &mut Program, name: Option<String>) -> BasicBlock {
+        let bb = self.func_data(program).dfg_mut().new_bb().basic_block(name);
+        program
+            .func_mut(self.func)
+            .layout_mut()
+            .bbs_mut()
+            .extend([bb]);
+        bb
+    }
+
+    pub fn new_value<'p>(&mut self, program: &'p mut Program) -> LocalBuilder<'p> {
+        self.func_data(program).dfg_mut().new_value()
+    }
+}
+
+pub struct Ctx {
+    pub vars: SymbolMap,
+    func_ctx: Option<FuncCtx>,
+}
+
+impl Ctx {
+    pub fn new() -> Self {
+        Ctx {
+            vars: SymbolMap::new(),
+            func_ctx: None,
+        }
+    }
+
+    pub fn with_scope(&mut self, f: impl FnOnce(&mut Self)) {
+        self.vars.push_scope();
+        f(self);
+        self.vars.pop_scope();
+    }
+
+    pub(in crate::ast) fn with_func(&mut self, func_ctx: FuncCtx, f: impl FnOnce(&mut Self)) {
+        let old_func_ctx = self.func_ctx.take();
+        self.func_ctx = Some(func_ctx);
+        f(self);
+        self.func_ctx = old_func_ctx;
+    }
+
+    pub(in crate::ast) fn func_ctx(&mut self) -> &mut FuncCtx {
+        self.func_ctx.as_mut().unwrap()
     }
 }

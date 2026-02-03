@@ -11,10 +11,10 @@ pub enum Exp {
     LOr(LOrExp),
 }
 
-impl GenerateAst for Exp {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for Exp {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         match self {
-            Exp::LOr(lor) => lor.dump(ctx),
+            Exp::LOr(lor) => lor.dump(program, ctx),
         }
     }
 }
@@ -26,23 +26,23 @@ pub enum PrimaryExp {
     Exp(Exp),
 }
 
-impl GenerateAst for PrimaryExp {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for PrimaryExp {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         match self {
             PrimaryExp::Number(num) => {
-                let val = ctx.func_data.dfg_mut().new_value().integer(*num);
+                let val = ctx.func_ctx().new_value(program).integer(*num);
                 return Some(val);
             }
             PrimaryExp::LVal(lval) => match lval {
                 LVal::Ident(name) => {
-                    if let Some(symbol) = ctx.decls.get(name) {
+                    if let Some(symbol) = ctx.vars.get(name).copied() {
                         match symbol {
                             Symbol::Const(c) => {
-                                return Some(ctx.func_data.dfg_mut().new_value().integer(*c));
+                                return Some(ctx.func_ctx().new_value(program).integer(c));
                             }
                             Symbol::Var(v) => {
-                                let load = ctx.func_data.dfg_mut().new_value().load(*v);
-                                ctx.push_instrs([load]);
+                                let load = ctx.func_ctx().new_value(program).load(v);
+                                ctx.func_ctx().push_instrs(program, [load]);
                                 return Some(load);
                             }
                         }
@@ -51,7 +51,7 @@ impl GenerateAst for PrimaryExp {
                     }
                 }
             },
-            PrimaryExp::Exp(exp) => exp.dump(ctx),
+            PrimaryExp::Exp(exp) => exp.dump(program, ctx),
         }
     }
 }
@@ -69,32 +69,30 @@ pub enum UnaryExp {
     Unary(UnaryOp, Box<UnaryExp>),
 }
 
-impl GenerateAst for UnaryExp {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for UnaryExp {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         match self {
-            UnaryExp::Primary(primary) => primary.dump(ctx),
+            UnaryExp::Primary(primary) => primary.dump(program, ctx),
             UnaryExp::Unary(op, exp) => {
-                let target = exp.dump(ctx).unwrap();
+                let target = exp.dump(program, ctx).unwrap();
                 match op {
                     UnaryOp::Plus => Some(target),
                     UnaryOp::Minus => {
-                        let zero = ctx.func_data.dfg_mut().new_value().integer(0);
+                        let zero = ctx.func_ctx().new_value(program).integer(0);
                         let minus =
-                            ctx.func_data
-                                .dfg_mut()
-                                .new_value()
+                            ctx.func_ctx()
+                                .new_value(program)
                                 .binary(BinaryOp::Sub, zero, target);
-                        ctx.push_instrs([minus]);
+                        ctx.func_ctx().push_instrs(program, [minus]);
                         Some(minus)
                     }
                     UnaryOp::Not => {
-                        let zero = ctx.func_data.dfg_mut().new_value().integer(0);
+                        let zero = ctx.func_ctx().new_value(program).integer(0);
                         let not =
-                            ctx.func_data
-                                .dfg_mut()
-                                .new_value()
+                            ctx.func_ctx()
+                                .new_value(program)
                                 .binary(BinaryOp::Eq, zero, target);
-                        ctx.push_instrs([not]);
+                        ctx.func_ctx().push_instrs(program, [not]);
                         Some(not)
                     }
                 }
@@ -109,34 +107,28 @@ pub enum MulExp {
     MulExp(Box<MulExp>, MulOp, Box<UnaryExp>),
 }
 
-impl GenerateAst for MulExp {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for MulExp {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         match self {
-            MulExp::UnaryExp(unary) => unary.dump(ctx),
+            MulExp::UnaryExp(unary) => unary.dump(program, ctx),
             MulExp::MulExp(left, op, right) => {
-                let lhs = left.dump(ctx).unwrap();
-                let rhs = right.dump(ctx).unwrap();
+                let lhs = left.dump(program, ctx).unwrap();
+                let rhs = right.dump(program, ctx).unwrap();
                 let mul_value = match op {
-                    MulOp::Mul => {
-                        ctx.func_data
-                            .dfg_mut()
-                            .new_value()
-                            .binary(BinaryOp::Mul, lhs, rhs)
-                    }
-                    MulOp::Div => {
-                        ctx.func_data
-                            .dfg_mut()
-                            .new_value()
-                            .binary(BinaryOp::Div, lhs, rhs)
-                    }
-                    MulOp::Mod => {
-                        ctx.func_data
-                            .dfg_mut()
-                            .new_value()
-                            .binary(BinaryOp::Mod, lhs, rhs)
-                    }
+                    MulOp::Mul => ctx
+                        .func_ctx()
+                        .new_value(program)
+                        .binary(BinaryOp::Mul, lhs, rhs),
+                    MulOp::Div => ctx
+                        .func_ctx()
+                        .new_value(program)
+                        .binary(BinaryOp::Div, lhs, rhs),
+                    MulOp::Mod => ctx
+                        .func_ctx()
+                        .new_value(program)
+                        .binary(BinaryOp::Mod, lhs, rhs),
                 };
-                ctx.push_instrs([mul_value]);
+                ctx.func_ctx().push_instrs(program, [mul_value]);
                 Some(mul_value)
             }
         }
@@ -156,28 +148,26 @@ pub enum AddExp {
     AddExp(Box<AddExp>, AddOp, Box<MulExp>),
 }
 
-impl GenerateAst for AddExp {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for AddExp {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         match self {
-            AddExp::MulExp(mul) => mul.dump(ctx),
+            AddExp::MulExp(mul) => mul.dump(program, ctx),
             AddExp::AddExp(left, op, right) => {
-                let lhs = left.dump(ctx).unwrap();
-                let rhs = right.dump(ctx).unwrap();
+                let lhs = left.dump(program, ctx).unwrap();
+                let rhs = right.dump(program, ctx).unwrap();
                 let add_value = match op {
                     AddOp::Plus => {
-                        ctx.func_data
-                            .dfg_mut()
-                            .new_value()
+                        ctx.func_ctx()
+                            .new_value(program)
                             .binary(BinaryOp::Add, lhs, rhs)
                     }
                     AddOp::Minus => {
-                        ctx.func_data
-                            .dfg_mut()
-                            .new_value()
+                        ctx.func_ctx()
+                            .new_value(program)
                             .binary(BinaryOp::Sub, lhs, rhs)
                     }
                 };
-                ctx.push_instrs([add_value]);
+                ctx.func_ctx().push_instrs(program, [add_value]);
                 Some(add_value)
             }
         }
@@ -196,36 +186,32 @@ pub enum RelExp {
     RelExp(Box<RelExp>, RelOp, Box<AddExp>),
 }
 
-impl GenerateAst for RelExp {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for RelExp {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         match self {
-            RelExp::AddExp(add) => add.dump(ctx),
+            RelExp::AddExp(add) => add.dump(program, ctx),
             RelExp::RelExp(left, op, right) => {
-                let lhs = left.dump(ctx).unwrap();
-                let rhs = right.dump(ctx).unwrap();
+                let lhs = left.dump(program, ctx).unwrap();
+                let rhs = right.dump(program, ctx).unwrap();
                 let rel_value = match op {
                     RelOp::Lt => ctx
-                        .func_data
-                        .dfg_mut()
-                        .new_value()
+                        .func_ctx()
+                        .new_value(program)
                         .binary(BinaryOp::Lt, lhs, rhs),
                     RelOp::Gt => ctx
-                        .func_data
-                        .dfg_mut()
-                        .new_value()
+                        .func_ctx()
+                        .new_value(program)
                         .binary(BinaryOp::Gt, lhs, rhs),
                     RelOp::Le => ctx
-                        .func_data
-                        .dfg_mut()
-                        .new_value()
+                        .func_ctx()
+                        .new_value(program)
                         .binary(BinaryOp::Le, lhs, rhs),
                     RelOp::Ge => ctx
-                        .func_data
-                        .dfg_mut()
-                        .new_value()
+                        .func_ctx()
+                        .new_value(program)
                         .binary(BinaryOp::Ge, lhs, rhs),
                 };
-                ctx.push_instrs([rel_value]);
+                ctx.func_ctx().push_instrs(program, [rel_value]);
                 Some(rel_value)
             }
         }
@@ -246,27 +232,25 @@ pub enum EqExp {
     EqExp(Box<EqExp>, EqOp, Box<RelExp>),
 }
 
-impl GenerateAst for EqExp {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for EqExp {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         match self {
-            EqExp::RelExp(rel) => rel.dump(ctx),
+            EqExp::RelExp(rel) => rel.dump(program, ctx),
             EqExp::EqExp(left, op, right) => {
-                let lhs = left.dump(ctx).unwrap();
-                let rhs = right.dump(ctx).unwrap();
+                let lhs = left.dump(program, ctx).unwrap();
+                let rhs = right.dump(program, ctx).unwrap();
                 let eq_value = match op {
                     EqOp::Eq => ctx
-                        .func_data
-                        .dfg_mut()
-                        .new_value()
+                        .func_ctx()
+                        .new_value(program)
                         .binary(BinaryOp::Eq, lhs, rhs),
                     EqOp::Neq => {
-                        ctx.func_data
-                            .dfg_mut()
-                            .new_value()
+                        ctx.func_ctx()
+                            .new_value(program)
                             .binary(BinaryOp::NotEq, lhs, rhs)
                     }
                 };
-                ctx.push_instrs([eq_value]);
+                ctx.func_ctx().push_instrs(program, [eq_value]);
                 Some(eq_value)
             }
         }
@@ -285,60 +269,51 @@ pub enum LAndExp {
     LAndExp(Box<LAndExp>, Box<EqExp>),
 }
 
-impl GenerateAst for LAndExp {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for LAndExp {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         match self {
-            LAndExp::EqExp(eq) => eq.dump(ctx),
+            LAndExp::EqExp(eq) => eq.dump(program, ctx),
             LAndExp::LAndExp(left, right) => {
-                let zero = ctx.func_data.dfg_mut().new_value().integer(0);
-                let result = ctx.func_data.dfg_mut().new_value().alloc(Type::get_i32());
-                let init_result = ctx.func_data.dfg_mut().new_value().store(zero, result);
-                ctx.push_instrs([result, init_result]);
+                let zero = ctx.func_ctx().new_value(program).integer(0);
+                let result = ctx.func_ctx().new_value(program).alloc(Type::get_i32());
+                let init_result = ctx.func_ctx().new_value(program).store(zero, result);
+                ctx.func_ctx().push_instrs(program, [result, init_result]);
 
-                let lhs = left.dump(ctx).unwrap();
-                let lhs_cmp =
-                    ctx.func_data
-                        .dfg_mut()
-                        .new_value()
-                        .binary(BinaryOp::NotEq, lhs, zero);
+                let lhs = left.dump(program, ctx).unwrap();
+                let lhs_cmp = ctx
+                    .func_ctx()
+                    .new_value(program)
+                    .binary(BinaryOp::NotEq, lhs, zero);
 
                 let then_bb = ctx
-                    .func_data
-                    .dfg_mut()
-                    .new_bb()
-                    .basic_block(Some("%land_then".to_string()));
+                    .func_ctx()
+                    .new_bb(program, Some("%land_then".to_string()));
                 let end_bb = ctx
-                    .func_data
-                    .dfg_mut()
-                    .new_bb()
-                    .basic_block(Some("%land_end".to_string()));
-                ctx.func_data
-                    .layout_mut()
-                    .bbs_mut()
-                    .extend([then_bb, end_bb]);
-
-                ctx.with_bb(then_bb, |ctx| {
-                    let rhs = right.dump(ctx).unwrap();
-                    let rhs_cmp =
-                        ctx.func_data
-                            .dfg_mut()
-                            .new_value()
-                            .binary(BinaryOp::NotEq, rhs, zero);
-                    let store_result = ctx.func_data.dfg_mut().new_value().store(rhs_cmp, result);
-                    ctx.push_instrs([rhs_cmp, store_result]);
-                });
+                    .func_ctx()
+                    .new_bb(program, Some("%land_end".to_string()));
 
                 let br_instr = ctx
-                    .func_data
-                    .dfg_mut()
-                    .new_value()
+                    .func_ctx()
+                    .new_value(program)
                     .branch(lhs_cmp, then_bb, end_bb);
-                ctx.push_instrs([br_instr]);
+                ctx.func_ctx().push_instrs(program, [br_instr]);
 
-                ctx.bb = end_bb;
-                let load_result = ctx.func_data.dfg_mut().new_value().load(result);
-                ctx.push_instrs([load_result]);
-                Some(load_result)
+                {
+                    ctx.func_ctx().push_bb(then_bb);
+                    let rhs = right.dump(program, ctx).unwrap();
+                    let rhs_cmp =
+                        ctx.func_ctx()
+                            .new_value(program)
+                            .binary(BinaryOp::NotEq, rhs, zero);
+                    let store_result = ctx.func_ctx().new_value(program).store(rhs_cmp, result);
+                    ctx.func_ctx().push_instrs(program, [rhs_cmp, store_result]);
+                }
+                {
+                    ctx.func_ctx().push_bb(end_bb);
+                    let load_result = ctx.func_ctx().new_value(program).load(result);
+                    ctx.func_ctx().push_instrs(program, [load_result]);
+                    Some(load_result)
+                }
             }
         }
     }
@@ -350,63 +325,50 @@ pub enum LOrExp {
     LOrExp(Box<LOrExp>, Box<LAndExp>),
 }
 
-impl GenerateAst for LOrExp {
-    fn dump(&self, ctx: &mut Ctx) -> Option<Value> {
+impl<'ctx> GenerateAst<'ctx> for LOrExp {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         match self {
-            LOrExp::LAndExp(land) => land.dump(ctx),
+            LOrExp::LAndExp(land) => land.dump(program, ctx),
             LOrExp::LOrExp(left, right) => {
-                let zero = ctx.func_data.dfg_mut().new_value().integer(0);
-                let one = ctx.func_data.dfg_mut().new_value().integer(1);
-                let result = ctx.func_data.dfg_mut().new_value().alloc(Type::get_i32());
-                let init_result = ctx.func_data.dfg_mut().new_value().store(one, result);
-                ctx.push_instrs([result, init_result]);
+                let zero = ctx.func_ctx().new_value(program).integer(0);
+                let one = ctx.func_ctx().new_value(program).integer(1);
+                let result = ctx.func_ctx().new_value(program).alloc(Type::get_i32());
+                let init_result = ctx.func_ctx().new_value(program).store(one, result);
+                ctx.func_ctx().push_instrs(program, [result, init_result]);
 
-                let lhs = left.dump(ctx).unwrap();
+                let lhs = left.dump(program, ctx).unwrap();
                 let lhs_cmp = ctx
-                    .func_data
-                    .dfg_mut()
-                    .new_value()
+                    .func_ctx()
+                    .new_value(program)
                     .binary(BinaryOp::Eq, lhs, zero);
 
                 let then_block = ctx
-                    .func_data
-                    .dfg_mut()
-                    .new_bb()
-                    .basic_block(Some("%lor_then".to_string()));
-                let end_block = ctx
-                    .func_data
-                    .dfg_mut()
-                    .new_bb()
-                    .basic_block(Some("%lor_end".to_string()));
-
-                ctx.func_data
-                    .layout_mut()
-                    .bbs_mut()
-                    .extend([then_block, end_block]);
-
-                ctx.with_bb(then_block, |ctx| {
-                    let rhs = right.dump(ctx).unwrap();
-                    let rhs_cmp =
-                        ctx.func_data
-                            .dfg_mut()
-                            .new_value()
-                            .binary(BinaryOp::NotEq, rhs, zero);
-                    let store_result = ctx.func_data.dfg_mut().new_value().store(rhs_cmp, result);
-                    ctx.push_instrs([rhs_cmp, store_result]);
-                });
+                    .func_ctx()
+                    .new_bb(program, Some("%lor_then".to_string()));
+                let end_block = ctx.func_ctx().new_bb(program, Some("%lor_end".to_string()));
 
                 let br_instr = ctx
-                    .func_data
-                    .dfg_mut()
-                    .new_value()
+                    .func_ctx()
+                    .new_value(program)
                     .branch(lhs_cmp, then_block, end_block);
-                ctx.push_instrs([br_instr]);
+                ctx.func_ctx().push_instrs(program, [br_instr]);
 
-                ctx.bb = end_block;
-
-                let load_result = ctx.func_data.dfg_mut().new_value().load(result);
-                ctx.push_instrs([load_result]);
-                Some(load_result)
+                {
+                    ctx.func_ctx().push_bb(then_block);
+                    let rhs = right.dump(program, ctx).unwrap();
+                    let rhs_cmp =
+                        ctx.func_ctx()
+                            .new_value(program)
+                            .binary(BinaryOp::NotEq, rhs, zero);
+                    let store_result = ctx.func_ctx().new_value(program).store(rhs_cmp, result);
+                    ctx.func_ctx().push_instrs(program, [rhs_cmp, store_result]);
+                }
+                {
+                    ctx.func_ctx().push_bb(end_block);
+                    let load_result = ctx.func_ctx().new_value(program).load(result);
+                    ctx.func_ctx().push_instrs(program, [load_result]);
+                    Some(load_result)
+                }
             }
         }
     }

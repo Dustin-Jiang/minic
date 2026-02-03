@@ -1,6 +1,6 @@
 use koopa::ir::*;
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub enum Symbol {
     Const(i32),
     Var(Value),

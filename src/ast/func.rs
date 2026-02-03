@@ -11,10 +11,8 @@ pub struct CompUnit {
 }
 
 impl CompUnit {
-    pub fn dump(&self) -> Program {
-        let mut program = Program::new();
-        self.func_def.dump(&mut program);
-        program
+    pub fn dump(&self, program: &mut Program, ctx: &mut Ctx) {
+        self.func_def.dump(program, ctx);
     }
 }
 
@@ -26,7 +24,7 @@ pub struct FuncDef {
 }
 
 impl FuncDef {
-    fn dump(&self, program: &mut Program) {
+    fn dump(&self, program: &mut Program, ctx: &mut Ctx) {
         let func = program.new_func(FunctionData::new(
             format!("@{}", self.ident).into(),
             vec![],
@@ -62,8 +60,10 @@ impl FuncDef {
             .insts_mut()
             .extend([ret_val, ret]);
 
-        let mut ctx = Ctx::new(entry_bb, func_data, ret_var, ret_bb);
-        self.block.dump(&mut ctx);
+        let func_ctx = FuncCtx::new(entry_bb, func, ret_var, ret_bb);
+        ctx.with_func(func_ctx, |ctx| {
+            self.block.dump(program, ctx);
+        })
     }
 }
 
