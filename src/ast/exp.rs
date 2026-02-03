@@ -35,7 +35,7 @@ impl<'ctx> GenerateAst<'ctx> for PrimaryExp {
             }
             PrimaryExp::LVal(lval) => match lval {
                 LVal::Ident(name) => {
-                    if let Some(symbol) = ctx.vars.get(name).copied() {
+                    if let Some(symbol) = ctx.vars().get(name).copied() {
                         match symbol {
                             Symbol::Const(c) => {
                                 return Some(ctx.func_ctx().new_value(program).integer(c));

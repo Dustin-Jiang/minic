@@ -76,7 +76,8 @@ impl FuncCtx {
 }
 
 pub struct Ctx {
-    pub vars: SymbolMap,
+    vars: SymbolMap,
+    funcs: FuncTable,
     func_ctx: Option<FuncCtx>,
 }
 
@@ -84,6 +85,7 @@ impl Ctx {
     pub fn new() -> Self {
         Ctx {
             vars: SymbolMap::new(),
+            funcs: FuncTable::new(),
             func_ctx: None,
         }
     }
@@ -103,5 +105,32 @@ impl Ctx {
 
     pub(in crate::ast) fn func_ctx(&mut self) -> &mut FuncCtx {
         self.func_ctx.as_mut().unwrap()
+    }
+
+    pub fn is_global(&self) -> bool {
+        self.func_ctx.is_none()
+    }
+
+    pub(in crate::ast) fn vars(&self) -> &SymbolMap {
+        &self.vars
+    }
+
+    pub(in crate::ast) fn new_var(&mut self, name: String, var: Symbol) {
+        let is_global = self.is_global();
+        if self.vars.get(&name).is_some() || (is_global && self.funcs.get(&name).is_some()) {
+            panic!("Variable {} is already defined", name);
+        }
+        self.vars.insert(name, var);
+    }
+
+    pub(in crate::ast) fn funcs(&self) -> &FuncTable {
+        &self.funcs
+    }
+
+    pub(in crate::ast) fn new_func(&mut self, name: String, func: Function) {
+        if self.funcs.get(&name).is_some() || self.vars.get(&name).is_some() {
+            panic!("Function {} is already defined", name);
+        }
+        self.funcs.insert(name, func);
     }
 }

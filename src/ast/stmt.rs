@@ -59,7 +59,7 @@ impl<'ctx> GenerateAst<'ctx> for Stmt {
                 let val = exp.dump(program, ctx).unwrap();
                 match lval {
                     LVal::Ident(name) => {
-                        if let Some(symbol) = ctx.vars.get(name).copied() {
+                        if let Some(symbol) = ctx.vars().get(name).copied() {
                             match symbol {
                                 Symbol::Var(var_id) => {
                                     let store = ctx

@@ -6,7 +6,8 @@ pub enum Symbol {
     Var(Value),
 }
 
-type SymbolTable = std::collections::HashMap<String, Symbol>;
+pub type SymbolTable = std::collections::HashMap<String, Symbol>;
+pub type FuncTable = std::collections::HashMap<String, Function>;
 
 #[derive(Debug)]
 pub struct SymbolMap {

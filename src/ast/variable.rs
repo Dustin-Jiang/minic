@@ -62,7 +62,7 @@ impl<'ctx> GenerateAst<'ctx> for VarDef {
     fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         let id = ctx.func_ctx().new_value(program).alloc(Type::get_i32());
         ctx.func_ctx().push_instrs(program, [id]);
-        ctx.vars.insert(self.ident.clone(), Symbol::Var(id));
+        ctx.new_var(self.ident.clone(), Symbol::Var(id));
         if let Some(init_val) = &self.init_val {
             match init_val {
                 InitVal::Exp(exp) => {
@@ -93,9 +93,9 @@ pub struct ConstDef {
 }
 
 impl<'ctx> GenerateAst<'ctx> for ConstDef {
-    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
-        let val = self.const_init_val.eval(&ctx.vars);
-        ctx.vars.insert(self.ident.clone(), Symbol::Const(val));
+    fn dump(&'ctx self, _: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
+        let val = self.const_init_val.eval(&ctx.vars());
+        ctx.new_var(self.ident.clone(), Symbol::Const(val));
         None
     }
 }
