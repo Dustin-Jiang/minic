@@ -96,11 +96,14 @@ impl Ctx {
         self.vars.pop_scope();
     }
 
-    pub(in crate::ast) fn with_func(&mut self, func_ctx: FuncCtx, f: impl FnOnce(&mut Self)) {
+    pub(in crate::ast) fn push_func(&mut self, func_ctx: FuncCtx) -> Option<FuncCtx> {
         let old_func_ctx = self.func_ctx.take();
         self.func_ctx = Some(func_ctx);
-        f(self);
-        self.func_ctx = old_func_ctx;
+        old_func_ctx
+    }
+
+    pub(in crate::ast) fn pop_func(&mut self, func_ctx: Option<FuncCtx>) {
+        self.func_ctx = func_ctx;
     }
 
     pub(in crate::ast) fn func_ctx(&mut self) -> &mut FuncCtx {

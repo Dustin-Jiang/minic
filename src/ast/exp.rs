@@ -3,6 +3,7 @@ use koopa::ir::*;
 
 use super::GenerateAst;
 use super::ctx::*;
+use super::func::FuncCall;
 use super::symbol::*;
 use super::variable::LVal;
 
@@ -67,6 +68,7 @@ pub enum UnaryOp {
 pub enum UnaryExp {
     Primary(Box<PrimaryExp>),
     Unary(UnaryOp, Box<UnaryExp>),
+    FuncCall(Box<FuncCall>),
 }
 
 impl<'ctx> GenerateAst<'ctx> for UnaryExp {
@@ -75,28 +77,24 @@ impl<'ctx> GenerateAst<'ctx> for UnaryExp {
             UnaryExp::Primary(primary) => primary.dump(program, ctx),
             UnaryExp::Unary(op, exp) => {
                 let target = exp.dump(program, ctx).unwrap();
-                match op {
-                    UnaryOp::Plus => Some(target),
+                let zero = ctx.func_ctx().new_value(program).integer(0);
+                let value = match op {
+                    UnaryOp::Plus => target,
                     UnaryOp::Minus => {
-                        let zero = ctx.func_ctx().new_value(program).integer(0);
-                        let minus =
-                            ctx.func_ctx()
-                                .new_value(program)
-                                .binary(BinaryOp::Sub, zero, target);
-                        ctx.func_ctx().push_instrs(program, [minus]);
-                        Some(minus)
+                        ctx.func_ctx()
+                            .new_value(program)
+                            .binary(BinaryOp::Sub, zero, target)
                     }
                     UnaryOp::Not => {
-                        let zero = ctx.func_ctx().new_value(program).integer(0);
-                        let not =
-                            ctx.func_ctx()
-                                .new_value(program)
-                                .binary(BinaryOp::Eq, zero, target);
-                        ctx.func_ctx().push_instrs(program, [not]);
-                        Some(not)
+                        ctx.func_ctx()
+                            .new_value(program)
+                            .binary(BinaryOp::Eq, zero, target)
                     }
-                }
+                };
+                ctx.func_ctx().push_instrs(program, [value]);
+                Some(value)
             }
+            UnaryExp::FuncCall(call) => call.dump(program, ctx),
         }
     }
 }
@@ -532,6 +530,12 @@ impl ConstEval for UnaryExp {
     fn eval(&self, decls: &SymbolMap) -> i32 {
         match self {
             UnaryExp::Primary(primary) => primary.eval(decls),
+            UnaryExp::FuncCall(call) => {
+                unimplemented!(
+                    "Function calls cannot be evaluated as constants: {:?}",
+                    call
+                );
+            }
             UnaryExp::Unary(op, exp) => {
                 let val = exp.eval(decls);
                 match op {

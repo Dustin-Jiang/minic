@@ -86,6 +86,14 @@ pub enum BType {
     Int,
 }
 
+impl BType {
+    pub fn dump(&self) -> Type {
+        match self {
+            BType::Int => Type::get_i32(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct ConstDef {
     pub ident: String,

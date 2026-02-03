@@ -19,16 +19,32 @@ match {
 
 // 定义 CompUnit, 其返回值类型为 String
 // parser 在解析完成后的行为是返回 FuncDef 的值
-pub CompUnit: CompUnit = <func_def: FuncDef> => CompUnit { <> };
+pub CompUnit: CompUnit = <comp_unit: CompUnit?> <func_def: FuncDef> => CompUnit {
+  comp_unit: match comp_unit {
+    None => None,
+    Some(cu) => Some(Box::new(cu)),
+  },
+  func_def
+};
 
 // 同上, 不解释
 FuncDef: FuncDef = {
-  <func_type: FuncType> <ident: Ident> "(" ")" <block: Block> => {
+  <func_type: FuncType> <ident: Ident> "(" <params: Comma<FuncFParam>> ")" <block: Block> => {
     FuncDef { <> }
   }
 }
 
-FuncType: FuncType = "int" => FuncType::Int;
+FuncFParam: FuncFParam = {
+  <btype: BType> <ident: Ident> => FuncFParam {
+    btype,
+    ident,
+  }
+}
+
+FuncType: FuncType = {
+  "int" => FuncType::Int,
+  "void" => FuncType::Void,
+}
 
 Block: Block = "{" <items: BlockItem*> "}" => Block { items };
 
@@ -129,6 +145,12 @@ UnaryExp: UnaryExp = {
   "!" <unary_exp: UnaryExp> => UnaryExp::Unary(
     UnaryOp::Not,
     Box::new(<>) ,
+  ),
+  <ident: Ident> "(" <args: Comma<Exp>> ")" => UnaryExp::FuncCall(
+    Box::new(FuncCall {
+      ident,
+      args,
+    }),
   ),
 }
 
