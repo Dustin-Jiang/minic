@@ -28,9 +28,6 @@ fn main() -> Result<()> {
     // 调用 lalrpop 生成的 parser 解析输入文件
     let ast = sysy::CompUnitParser::new().parse(&input).unwrap();
 
-    // 输出解析得到的 AST
-    println!("{:#?}", ast);
-
     // 解析为Koopa IR
     let mut prog = Program::new();
     ast.dump(&mut prog, &mut ast::ctx::Ctx::new());
@@ -53,15 +50,7 @@ fn output_ir(prog: &koopa::ir::Program, output: &str) -> Result<()> {
 
 fn output_asm(prog: &koopa::ir::Program, output: &str) -> Result<()> {
     let mut asm = String::new();
-    prog.generate(
-        &mut asm,
-        None,
-        &mut asm::AsmContext {
-            symbols: None,
-            id: None,
-            bb_labels: std::collections::HashMap::new(),
-        },
-    );
+    prog.generate(&mut asm, None, &mut asm::AsmContext::new());
     println!("{}", asm);
     std::fs::write(output, asm)?;
     Ok(())

@@ -5,29 +5,42 @@ type Symbols = std::collections::HashMap<Value, i32>;
 type BasicBlockLabels = std::collections::HashMap<BasicBlock, String>;
 
 pub struct AsmContext<'a> {
-    pub symbols: Option<&'a mut Symbols>,
+    pub symbols: Symbols,
+    pub spilled_cnt: usize,
     pub id: Option<Value>,
     pub bb_labels: BasicBlockLabels,
+    pub program: Option<&'a Program>,
 }
+
+impl<'a> AsmContext<'a> {
+    pub fn new() -> Self {
+        AsmContext {
+            symbols: Symbols::new(),
+            spilled_cnt: 0,
+            id: None,
+            bb_labels: BasicBlockLabels::new(),
+            program: None,
+        }
+    }
+    pub fn alloc_stack(&mut self, id: Value) -> i32 {
+        let offset = self.spilled_cnt * 4 + self.symbols.len() * 4;
+        self.symbols.insert(id, offset as i32);
+        offset as i32
+    }
+}
+
+const REG_ARG_CNT: usize = 8;
 
 pub trait GenerateAsm {
     fn generate(&self, asm: &mut String, fn_data: Option<&FunctionData>, ctx: &mut AsmContext);
 }
 
-impl GenerateAsm for Program {
+impl<'a> GenerateAsm for Program {
     fn generate(&self, asm: &mut String, _: Option<&FunctionData>, _: &mut AsmContext) {
         asm.clear();
-        asm.push_str("  .text\n");
-
-        let symbols = &mut Symbols::new();
-
-        let mut ctx = AsmContext {
-            symbols: Some(symbols),
-            id: None,
-            bb_labels: BasicBlockLabels::new(),
-        };
-
         for &func in self.func_layout() {
+            let mut ctx = AsmContext::new();
+            ctx.program = Some(self);
             self.func(func).generate(asm, None, &mut ctx);
         }
     }
@@ -36,6 +49,7 @@ impl GenerateAsm for Program {
 impl GenerateAsm for FunctionData {
     fn generate(&self, asm: &mut String, _: Option<&FunctionData>, ctx: &mut AsmContext) {
         let name = self.name().trim_start_matches('@').trim_start_matches('%');
+        asm.push_str("\n  .text\n");
         asm.push_str(&format!("  .global {}\n", name));
         asm.push_str(&format!("{}:\n", name));
 
@@ -49,9 +63,8 @@ impl GenerateAsm for FunctionData {
                 .trim_start_matches(['@', '%'])
             {
                 "entry" => "entry".to_string(),
-                "end" => "end".to_string(),
                 label => {
-                    let label_fmt = format!(".L{}_{}", label, id);
+                    let label_fmt = format!(".L{}_{}_{}", name, label, id);
                     id += 1;
                     label_fmt
                 }
@@ -59,15 +72,47 @@ impl GenerateAsm for FunctionData {
             ctx.bb_labels.insert(*bb, label);
         }
 
-        let mut inner = String::new();
+        // Calculate spilled args
+        for (_, value) in self.dfg().values() {
+            if let ValueKind::Call(call) = value.kind() {
+                let spilled = call.args().len().saturating_sub(REG_ARG_CNT);
+                ctx.spilled_cnt = std::cmp::max(ctx.spilled_cnt, spilled);
+            }
+        }
+
+        println!("[{}] spilled cnt: {}", self.name(), ctx.spilled_cnt);
+
+        // Allocate stack space for local variables
+        for (id, value) in self.dfg().values() {
+            if value.kind().is_local_inst() && !value.used_by().is_empty() {
+                match value.kind() {
+                    ValueKind::Integer(_) => {}
+                    _ => {
+                        ctx.alloc_stack(*id);
+                    }
+                }
+            }
+        }
+
+        // Allocate stack space for function parameters
+        for (_, id) in self.params().iter().enumerate() {
+            ctx.alloc_stack(*id);
+        }
+
+        // Calculate total stack size
+        // stack_cnt = spilled_cnt + local_vars_cnt + 1 (for ra)
+        let stack_cnt = ctx.spilled_cnt + ctx.symbols.len() + 1;
+        let stack_size = (stack_cnt * 4 + 15) / 16 * 16; // align to 16 bytes
+
+        // function prologue
+        asm.push_str(&format!("  addi sp, sp, -{}\n", stack_size));
+        asm.push_str(&format!("  sw ra, {}(sp)\n", stack_size - 4));
+
         for (bb, node) in self.layout().bbs() {
             match ctx.bb_labels.get(bb).unwrap().as_str() {
                 "entry" => {}
-                "end" => {
-                    continue;
-                }
                 label => {
-                    inner.push_str(&format!("{}:\n", label));
+                    asm.push_str(&format!("{}:\n", label));
                 }
             }
 
@@ -75,32 +120,14 @@ impl GenerateAsm for FunctionData {
                 let data = self.dfg().value(inst);
                 if data.used_by().is_empty() {
                     ctx.id = Some(inst);
-                    data.generate(&mut inner, Some(self), ctx);
+                    data.generate(asm, Some(self), ctx);
                 }
             }
         }
 
-        for (bb, node) in self.layout().bbs() {
-            if ctx.bb_labels.get(bb).unwrap().as_str() == "end" {
-                inner.push_str("end:\n");
-                for &inst in node.insts().keys() {
-                    let data = self.dfg().value(inst);
-                    if data.used_by().is_empty() {
-                        ctx.id = Some(inst);
-                        data.generate(&mut inner, Some(self), ctx);
-                    }
-                }
-            }
-        }
-
-        let symbols = ctx.symbols.as_mut().unwrap();
-        let stack_cnt = symbols.len();
-        let stack_size = (stack_cnt * 4 + 15) / 16 * 16; // align to 16 bytes
-
-        // function prologue
-        asm.push_str(&format!("  addi sp, sp, -{}\n", stack_size));
-        asm.push_str(&inner);
+        // function body
         // function epilogue
+        asm.push_str(&format!("  lw ra, {}(sp)\n", stack_size - 4));
         asm.push_str(&format!("  addi sp, sp, {}\n", stack_size));
         asm.push_str("  ret \n");
     }
@@ -116,9 +143,7 @@ impl GenerateAsm for ValueData {
                         ctx.id = Some(value);
                         fn_data.dfg().value(value).generate(asm, Some(fn_data), ctx);
 
-                        if let Some(symbols) = &mut ctx.symbols
-                            && let Some(offset) = symbols.get(&value)
-                        {
+                        if let Some(offset) = ctx.symbols.get(&value) {
                             asm.push_str(&format!("  lw a0, {}(sp)\n", offset));
                         } else {
                             asm.push_str("  mv a0, t0\n");
@@ -136,6 +161,8 @@ impl GenerateAsm for ValueData {
                 ValueKind::Load(load) => load.generate(asm, Some(fn_data), ctx),
                 ValueKind::Branch(branch) => branch.generate(asm, Some(fn_data), ctx),
                 ValueKind::Jump(jump) => jump.generate(asm, Some(fn_data), ctx),
+                ValueKind::Call(call) => call.generate(asm, Some(fn_data), ctx),
+                ValueKind::FuncArgRef(arg_ref) => arg_ref.generate(asm, Some(fn_data), ctx),
                 _ => unreachable!(),
             },
             None => unreachable!(),
@@ -156,7 +183,7 @@ impl GenerateAsm for koopa::ir::values::Binary {
                 ctx.id = Some(self.rhs());
                 rhs.generate(asm, Some(fn_data), ctx);
 
-                let symbols = ctx.symbols.as_mut().unwrap();
+                let symbols = &mut ctx.symbols;
 
                 let lhsr = {
                     if let Some(offset) = symbols.get(&self.lhs()) {
@@ -229,9 +256,8 @@ impl GenerateAsm for koopa::ir::values::Binary {
                     _ => unreachable!(),
                 }
 
-                let offset = symbols.len() * 4;
-                asm.push_str(&format!("  sw {}, {}(sp)\n", location, symbols.len() * 4));
-                symbols.insert(id, offset as i32);
+                let offset = symbols.get(&id).unwrap();
+                asm.push_str(&format!("  sw {}, {}(sp)\n", location, offset));
             }
             None => unreachable!(),
         }
@@ -240,13 +266,10 @@ impl GenerateAsm for koopa::ir::values::Binary {
 
 impl GenerateAsm for koopa::ir::values::Alloc {
     fn generate(&self, _: &mut String, _fn_data: Option<&FunctionData>, ctx: &mut AsmContext) {
-        let symbols = ctx.symbols.as_mut().unwrap();
         let id = ctx.id.unwrap();
-        if symbols.contains_key(&id) {
-            return;
+        if !ctx.symbols.contains_key(&id) {
+            panic!("Allocating not reserved id");
         }
-        let offset = symbols.len() * 4;
-        symbols.insert(id, offset as i32);
     }
 }
 
@@ -266,11 +289,10 @@ impl GenerateAsm for koopa::ir::values::Store {
                     .value(self.dest())
                     .generate(asm, Some(fn_data), ctx);
 
-                let symbols = ctx.symbols.as_mut().unwrap();
-                if let Some(offset) = symbols.get(&self.value()) {
+                if let Some(offset) = ctx.symbols.get(&self.value()) {
                     asm.push_str(&format!("  lw t0, {}(sp)\n", offset));
                 }
-                if let Some(location) = symbols.get(&self.dest()) {
+                if let Some(location) = ctx.symbols.get(&self.dest()) {
                     asm.push_str(&format!("  sw t0, {}(sp)\n", location));
                 } else {
                     unreachable!("Trying to store to unallocated address");
@@ -293,12 +315,11 @@ impl GenerateAsm for koopa::ir::values::Load {
                     .value(self.src())
                     .generate(asm, Some(fn_data), ctx);
 
-                let symbols = ctx.symbols.as_mut().unwrap();
-                if let Some(location) = symbols.get(&self.src()) {
+                if let Some(location) = ctx.symbols.get(&self.src())
+                    && let Some(target) = ctx.symbols.get(&id)
+                {
                     asm.push_str(&format!("  lw t0, {}(sp)\n", location));
-                    let offset = symbols.len() * 4;
-                    asm.push_str(&format!("  sw t0, {}(sp)\n", offset));
-                    symbols.insert(id, offset as i32);
+                    asm.push_str(&format!("  sw t0, {}(sp)\n", target));
                 }
             }
             None => unreachable!(),
@@ -316,9 +337,7 @@ impl GenerateAsm for koopa::ir::values::Branch {
                     .value(self.cond())
                     .generate(asm, Some(fn_data), ctx);
 
-                let symbols = ctx.symbols.as_mut().unwrap();
-
-                if let Some(offset) = symbols.get(&self.cond()) {
+                if let Some(offset) = ctx.symbols.get(&self.cond()) {
                     asm.push_str(&format!("  lw t0, {}(sp)\n", offset));
                 } else {
                     match fn_data.dfg().value(self.cond()).kind() {
@@ -344,6 +363,66 @@ impl GenerateAsm for koopa::ir::values::Jump {
     fn generate(&self, asm: &mut String, _fn_data: Option<&FunctionData>, ctx: &mut AsmContext) {
         let target_label = ctx.bb_labels.get(&self.target()).unwrap();
         asm.push_str(&format!("  j {}\n", target_label));
+    }
+}
+
+impl GenerateAsm for koopa::ir::values::Call {
+    fn generate(&self, asm: &mut String, _fn_data: Option<&FunctionData>, ctx: &mut AsmContext) {
+        let id = ctx.id.unwrap();
+        let fn_data = _fn_data.unwrap();
+        let spilled = self.args().len().saturating_sub(REG_ARG_CNT);
+        ctx.spilled_cnt = std::cmp::max(ctx.spilled_cnt, spilled);
+
+        self.args().iter().enumerate().for_each(|(idx, value)| {
+            ctx.id = Some(*value);
+            fn_data
+                .dfg()
+                .value(*value)
+                .generate(asm, Some(fn_data), ctx);
+
+            let instr = match idx {
+                n if n < REG_ARG_CNT => format!("  mv a{}, t0\n", idx),
+                n => {
+                    let offset = (n - REG_ARG_CNT) * 4;
+                    format!("  sw t0, {}(sp)\n", offset)
+                }
+            };
+            asm.push_str(&instr);
+        });
+
+        let callee = ctx.program.unwrap().func(self.callee());
+        let callee_name = callee.name().trim_start_matches(['@', '%']);
+        asm.push_str(&format!("  call {}\n", callee_name));
+
+        match callee.ty().kind() {
+            TypeKind::Function(_, ret) => {
+                if !ret.is_unit() {
+                    let offset = ctx.symbols.get(&id).unwrap();
+                    asm.push_str(&format!("  sw a0, {}(sp)\n", offset));
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+
+impl GenerateAsm for koopa::ir::values::FuncArgRef {
+    fn generate(&self, asm: &mut String, _fn_data: Option<&FunctionData>, ctx: &mut AsmContext) {
+        let id = ctx.id.unwrap();
+        let offset = ctx
+            .symbols
+            .get(&id)
+            .expect(format!("Function argument offset not found for {:?}", id).as_str());
+
+        let instr = match self.index() {
+            n if n < REG_ARG_CNT => format!("  mv t0, a{}\n", n),
+            n => {
+                let arg_offset = (n - REG_ARG_CNT) * 4;
+                format!("  lw t0, {}(sp)\n", arg_offset)
+            }
+        };
+        asm.push_str(&instr);
+        asm.push_str(&format!("  sw t0, {}(sp)\n", offset));
     }
 }
 

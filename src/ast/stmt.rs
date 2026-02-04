@@ -15,11 +15,11 @@ pub struct Block {
 
 impl<'ctx> GenerateAst<'ctx> for Block {
     fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
-        ctx.with_scope(|ctx| {
-            for item in &self.items {
-                item.dump(program, ctx);
-            }
-        });
+        ctx.push_scope();
+        for item in &self.items {
+            item.dump(program, ctx);
+        }
+        ctx.pop_scope();
         None
     }
 }

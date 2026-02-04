@@ -1,6 +1,8 @@
 use koopa::ir::builder_traits::*;
 use koopa::ir::*;
 
+use crate::ast::func;
+
 use super::GenerateAst;
 use super::ctx::*;
 use super::exp::Exp;
@@ -56,7 +58,7 @@ impl FuncDef {
             .new_bb()
             .basic_block(Some("%end".into()));
 
-        func_data.layout_mut().bbs_mut().extend([entry_bb, ret_bb]);
+        func_data.layout_mut().bbs_mut().extend([entry_bb]);
 
         let zero = func_data.dfg_mut().new_value().integer(0);
         let ret_var = func_data.dfg_mut().new_value().alloc(Type::get_i32());
@@ -67,17 +69,10 @@ impl FuncDef {
             .insts_mut()
             .extend([ret_var, store]);
 
-        let ret_val = func_data.dfg_mut().new_value().load(ret_var);
-        let ret = func_data.dfg_mut().new_value().ret(Some(ret_val));
-        func_data
-            .layout_mut()
-            .bb_mut(ret_bb)
-            .insts_mut()
-            .extend([ret_val, ret]);
-
         let func_ctx = FuncCtx::new(entry_bb, func, ret_var, ret_bb);
 
         let prev_func_ctx = ctx.push_func(func_ctx);
+        ctx.push_scope();
         {
             self.params.iter().enumerate().for_each(|(idx, param)| {
                 let var = func_data.dfg_mut().new_value().alloc(param.get_type());
@@ -92,7 +87,20 @@ impl FuncDef {
             });
             self.block.dump(program, ctx);
         }
+        ctx.pop_scope();
         ctx.pop_func(prev_func_ctx);
+
+        let func_data = program.func_mut(func);
+
+        func_data.layout_mut().bbs_mut().extend([ret_bb]);
+
+        let ret_val = func_data.dfg_mut().new_value().load(ret_var);
+        let ret = func_data.dfg_mut().new_value().ret(Some(ret_val));
+        func_data
+            .layout_mut()
+            .bb_mut(ret_bb)
+            .insts_mut()
+            .extend([ret_val, ret]);
     }
 }
 

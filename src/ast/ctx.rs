@@ -90,9 +90,11 @@ impl Ctx {
         }
     }
 
-    pub fn with_scope(&mut self, f: impl FnOnce(&mut Self)) {
+    pub fn push_scope(&mut self) {
         self.vars.push_scope();
-        f(self);
+    }
+
+    pub fn pop_scope(&mut self) {
         self.vars.pop_scope();
     }
 
