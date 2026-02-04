@@ -108,6 +108,15 @@ impl GenerateAsm for FunctionData {
         asm.push_str(&format!("  addi sp, sp, -{}\n", stack_size));
         asm.push_str(&format!("  sw ra, {}(sp)\n", stack_size - 4));
 
+        // load arguments
+        asm.push_str(&format!("  addi s0, sp, {}\n", stack_size));
+        self.params().iter().for_each(|id| {
+            if let ValueKind::FuncArgRef(arg) = self.dfg().value(*id).kind() {
+                ctx.id = Some(*id);
+                arg.generate(asm, Some(self), ctx);
+            }
+        });
+
         for (bb, node) in self.layout().bbs() {
             match ctx.bb_labels.get(bb).unwrap().as_str() {
                 "entry" => {}
@@ -149,8 +158,6 @@ impl GenerateAsm for ValueData {
                             asm.push_str("  mv a0, t0\n");
                         }
                     }
-                    // return
-                    // asm.push_str("  ret \n");
                 }
                 ValueKind::Integer(i) => {
                     i.reg(asm, "t0".to_string());
@@ -162,7 +169,7 @@ impl GenerateAsm for ValueData {
                 ValueKind::Branch(branch) => branch.generate(asm, Some(fn_data), ctx),
                 ValueKind::Jump(jump) => jump.generate(asm, Some(fn_data), ctx),
                 ValueKind::Call(call) => call.generate(asm, Some(fn_data), ctx),
-                ValueKind::FuncArgRef(arg_ref) => arg_ref.generate(asm, Some(fn_data), ctx),
+                ValueKind::FuncArgRef(_) => {}
                 _ => unreachable!(),
             },
             None => unreachable!(),
@@ -418,7 +425,7 @@ impl GenerateAsm for koopa::ir::values::FuncArgRef {
             n if n < REG_ARG_CNT => format!("  mv t0, a{}\n", n),
             n => {
                 let arg_offset = (n - REG_ARG_CNT) * 4;
-                format!("  lw t0, {}(sp)\n", arg_offset)
+                format!("  lw t0, {}(s0)\n", arg_offset)
             }
         };
         asm.push_str(&instr);
