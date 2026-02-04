@@ -1,8 +1,6 @@
 use koopa::ir::builder_traits::*;
 use koopa::ir::*;
 
-use crate::ast::func;
-
 use super::GenerateAst;
 use super::ctx::*;
 use super::exp::Exp;
@@ -18,6 +16,33 @@ pub struct CompUnit {
 
 impl CompUnit {
     pub fn dump(&self, program: &mut Program, ctx: &mut Ctx) {
+        let mut new_decl = |name: &str, params_ty, ret_ty| {
+            ctx.new_func(
+                name.to_string(),
+                program.new_func(FunctionData::new_decl(
+                    format!("@{}", name),
+                    params_ty,
+                    ret_ty,
+                )),
+            )
+        };
+        // generate SysY library function declarations
+        new_decl("getint", vec![], Type::get_i32());
+        new_decl("getch", vec![], Type::get_i32());
+        new_decl(
+            "getarray",
+            vec![Type::get_pointer(Type::get_i32())],
+            Type::get_i32(),
+        );
+        new_decl("putint", vec![Type::get_i32()], Type::get_unit());
+        new_decl("putch", vec![Type::get_i32()], Type::get_unit());
+        new_decl(
+            "putarray",
+            vec![Type::get_i32(), Type::get_pointer(Type::get_i32())],
+            Type::get_unit(),
+        );
+        new_decl("starttime", vec![], Type::get_unit());
+        new_decl("stoptime", vec![], Type::get_unit());
         if let Some(comp_unit) = &self.comp_unit {
             comp_unit.dump(program, ctx);
         }

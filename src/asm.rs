@@ -48,6 +48,11 @@ impl<'a> GenerateAsm for Program {
 
 impl GenerateAsm for FunctionData {
     fn generate(&self, asm: &mut String, _: Option<&FunctionData>, ctx: &mut AsmContext) {
+        // skip declares
+        if self.layout().entry_bb().is_none() {
+            return;
+        }
+
         let name = self.name().trim_start_matches('@').trim_start_matches('%');
         asm.push_str("\n  .text\n");
         asm.push_str(&format!("  .global {}\n", name));
