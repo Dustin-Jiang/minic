@@ -2,6 +2,7 @@ use koopa::ir::entities::ValueData;
 use koopa::ir::*;
 
 type Symbols = std::collections::HashMap<Value, i32>;
+type Globals = std::collections::HashMap<Value, String>;
 type BasicBlockLabels = std::collections::HashMap<BasicBlock, String>;
 
 pub struct AsmContext<'a> {
@@ -10,6 +11,7 @@ pub struct AsmContext<'a> {
     pub id: Option<Value>,
     pub bb_labels: BasicBlockLabels,
     pub program: Option<&'a Program>,
+    pub globals: Option<&'a Globals>,
 }
 
 impl<'a> AsmContext<'a> {
@@ -20,6 +22,7 @@ impl<'a> AsmContext<'a> {
             id: None,
             bb_labels: BasicBlockLabels::new(),
             program: None,
+            globals: None,
         }
     }
     pub fn alloc_stack(&mut self, id: Value) -> i32 {
@@ -38,9 +41,28 @@ pub trait GenerateAsm {
 impl<'a> GenerateAsm for Program {
     fn generate(&self, asm: &mut String, _: Option<&FunctionData>, _: &mut AsmContext) {
         asm.clear();
+        let globals = self
+            .inst_layout()
+            .iter()
+            .filter(|&inst| {
+                let val = self.borrow_value(*inst);
+                !val.used_by().is_empty()
+            })
+            .map(|&inst| {
+                let val = self.borrow_value(inst);
+                println!("Global var: {:#?}", val);
+                let mut ctx = AsmContext::new();
+                ctx.id = Some(inst);
+                ctx.program = Some(self);
+                val.generate(asm, None, &mut ctx);
+                (inst, val.name().clone().unwrap())
+            })
+            .collect();
+
         for &func in self.func_layout() {
             let mut ctx = AsmContext::new();
             ctx.program = Some(self);
+            ctx.globals = Some(&globals);
             self.func(func).generate(asm, None, &mut ctx);
         }
     }
@@ -89,11 +111,19 @@ impl GenerateAsm for FunctionData {
 
         // Allocate stack space for local variables
         for (id, value) in self.dfg().values() {
-            if value.kind().is_local_inst() && !value.used_by().is_empty() {
+            if value.kind().is_local_inst() {
                 match value.kind() {
                     ValueKind::Integer(_) => {}
-                    _ => {
+                    ValueKind::Call(call) => {
                         ctx.alloc_stack(*id);
+                        call.args().iter().for_each(|arg| {
+                            ctx.alloc_stack(*arg);
+                        });
+                    }
+                    _ => {
+                        if !value.used_by().is_empty() {
+                            ctx.alloc_stack(*id);
+                        }
                     }
                 }
             }
@@ -148,36 +178,36 @@ impl GenerateAsm for FunctionData {
 }
 
 impl GenerateAsm for ValueData {
-    fn generate(&self, asm: &mut String, _fn_data: Option<&FunctionData>, ctx: &mut AsmContext) {
-        match _fn_data {
-            Some(fn_data) => match self.kind() {
-                ValueKind::Return(ret) => {
-                    // set return value
-                    if let Some(value) = ret.value() {
-                        ctx.id = Some(value);
-                        fn_data.dfg().value(value).generate(asm, Some(fn_data), ctx);
+    fn generate(&self, asm: &mut String, fn_data: Option<&FunctionData>, ctx: &mut AsmContext) {
+        match self.kind() {
+            ValueKind::Return(ret) => {
+                // set return value
+                if let Some(value) = ret.value()
+                    && let Some(fn_data) = fn_data
+                {
+                    ctx.id = Some(value);
+                    fn_data.dfg().value(value).generate(asm, Some(fn_data), ctx);
 
-                        if let Some(offset) = ctx.symbols.get(&value) {
-                            asm.push_str(&format!("  lw a0, {}(sp)\n", offset));
-                        } else {
-                            asm.push_str("  mv a0, t0\n");
-                        }
+                    if let Some(offset) = ctx.symbols.get(&value) {
+                        asm.push_str(&format!("  lw a0, {}(sp)\n", offset));
+                    } else {
+                        asm.push_str("  mv a0, t0\n");
                     }
                 }
-                ValueKind::Integer(i) => {
-                    i.reg(asm, "t0".to_string());
-                }
-                ValueKind::Binary(exp) => exp.generate(asm, Some(fn_data), ctx),
-                ValueKind::Alloc(alloc) => alloc.generate(asm, Some(fn_data), ctx),
-                ValueKind::Store(store) => store.generate(asm, Some(fn_data), ctx),
-                ValueKind::Load(load) => load.generate(asm, Some(fn_data), ctx),
-                ValueKind::Branch(branch) => branch.generate(asm, Some(fn_data), ctx),
-                ValueKind::Jump(jump) => jump.generate(asm, Some(fn_data), ctx),
-                ValueKind::Call(call) => call.generate(asm, Some(fn_data), ctx),
-                ValueKind::FuncArgRef(_) => {}
-                _ => unreachable!(),
-            },
-            None => unreachable!(),
+            }
+            ValueKind::Integer(i) => {
+                i.reg(asm, "t0".to_string());
+            }
+            ValueKind::Binary(exp) => exp.generate(asm, fn_data, ctx),
+            ValueKind::Alloc(alloc) => alloc.generate(asm, fn_data, ctx),
+            ValueKind::Store(store) => store.generate(asm, fn_data, ctx),
+            ValueKind::Load(load) => load.generate(asm, fn_data, ctx),
+            ValueKind::Branch(branch) => branch.generate(asm, fn_data, ctx),
+            ValueKind::Jump(jump) => jump.generate(asm, fn_data, ctx),
+            ValueKind::Call(call) => call.generate(asm, fn_data, ctx),
+            ValueKind::FuncArgRef(_) => {}
+            ValueKind::GlobalAlloc(alloc) => alloc.generate(asm, fn_data, ctx),
+            _ => unreachable!(),
         }
     }
 }
@@ -270,6 +300,7 @@ impl GenerateAsm for koopa::ir::values::Binary {
 
                 let offset = symbols.get(&id).unwrap();
                 asm.push_str(&format!("  sw {}, {}(sp)\n", location, offset));
+                asm.push_str(&format!("  mv t0, {}\n", location));
             }
             None => unreachable!(),
         }
@@ -290,22 +321,21 @@ impl GenerateAsm for koopa::ir::values::Store {
         match _fn_data {
             Some(fn_data) => {
                 ctx.id = Some(self.value());
-                fn_data
-                    .dfg()
-                    .value(self.value())
-                    .generate(asm, Some(fn_data), ctx);
 
-                ctx.id = Some(self.dest());
-                fn_data
-                    .dfg()
-                    .value(self.dest())
-                    .generate(asm, Some(fn_data), ctx);
+                if let Some(value_data) = fn_data.dfg().values().get(&self.value()) {
+                    value_data.generate(asm, Some(fn_data), ctx);
+                }
 
                 if let Some(offset) = ctx.symbols.get(&self.value()) {
                     asm.push_str(&format!("  lw t0, {}(sp)\n", offset));
                 }
+
                 if let Some(location) = ctx.symbols.get(&self.dest()) {
                     asm.push_str(&format!("  sw t0, {}(sp)\n", location));
+                } else if let Some(name) = ctx.globals.unwrap().get(&self.dest()) {
+                    let name = name.trim_start_matches(['@', '%']);
+                    asm.push_str(&format!("  la t1, {}\n", name));
+                    asm.push_str(&format!("  sw t0, 0(t1)\n"));
                 } else {
                     unreachable!("Trying to store to unallocated address");
                 }
@@ -317,24 +347,29 @@ impl GenerateAsm for koopa::ir::values::Store {
 
 impl GenerateAsm for koopa::ir::values::Load {
     fn generate(&self, asm: &mut String, _fn_data: Option<&FunctionData>, ctx: &mut AsmContext) {
-        match _fn_data {
-            Some(fn_data) => {
-                let id = ctx.id.unwrap();
+        let fn_data = _fn_data.expect("fn_data is not exist");
+        let id = ctx.id.unwrap();
 
-                ctx.id = Some(self.src());
-                fn_data
-                    .dfg()
-                    .value(self.src())
-                    .generate(asm, Some(fn_data), ctx);
-
-                if let Some(location) = ctx.symbols.get(&self.src())
-                    && let Some(target) = ctx.symbols.get(&id)
-                {
-                    asm.push_str(&format!("  lw t0, {}(sp)\n", location));
-                    asm.push_str(&format!("  sw t0, {}(sp)\n", target));
-                }
+        ctx.id = Some(self.src());
+        if let Some(value_data) = fn_data.dfg().values().get(&self.src()) {
+            value_data.generate(asm, Some(fn_data), ctx);
+            if let Some(location) = ctx.symbols.get(&self.src())
+                && let Some(target) = ctx.symbols.get(&id)
+            {
+                asm.push_str(&format!("  lw t0, {}(sp)\n", location));
+                asm.push_str(&format!("  sw t0, {}(sp)\n", target));
             }
-            None => unreachable!(),
+        } else {
+            if let Some(name) = ctx.globals.unwrap().get(&self.src())
+                && let Some(target) = ctx.symbols.get(&id)
+            {
+                let name = name.trim_start_matches(['@', '%']);
+                asm.push_str(&format!("  la t1, {}\n", name));
+                asm.push_str(&format!("  lw t0, 0(t1)\n"));
+                asm.push_str(&format!("  sw t0, {}(sp)\n", target));
+            } else {
+                unreachable!("Trying to load from unallocated address");
+            }
         }
     }
 }
@@ -385,15 +420,25 @@ impl GenerateAsm for koopa::ir::values::Call {
         let spilled = self.args().len().saturating_sub(REG_ARG_CNT);
         ctx.spilled_cnt = std::cmp::max(ctx.spilled_cnt, spilled);
 
-        self.args().iter().enumerate().for_each(|(idx, value)| {
+        self.args().iter().for_each(|value| {
             ctx.id = Some(*value);
             fn_data
                 .dfg()
                 .value(*value)
                 .generate(asm, Some(fn_data), ctx);
+            asm.push_str(&format!(
+                "  sw t0, {}(sp)\n",
+                ctx.symbols.get(value).unwrap()
+            ));
+        });
 
+        self.args().iter().enumerate().for_each(|(idx, value)| {
+            let src = ctx.symbols.get(value).unwrap();
+            asm.push_str(&format!("  lw t0, {}(sp)\n", src));
             let instr = match idx {
-                n if n < REG_ARG_CNT => format!("  mv a{}, t0\n", idx),
+                n if n < REG_ARG_CNT => {
+                    format!("  mv a{}, t0\n", idx)
+                }
                 n => {
                     let offset = (n - REG_ARG_CNT) * 4;
                     format!("  sw t0, {}(sp)\n", offset)
@@ -415,6 +460,7 @@ impl GenerateAsm for koopa::ir::values::Call {
             }
             _ => unreachable!(),
         }
+        asm.push_str("  mv t0, a0\n");
     }
 }
 
@@ -435,6 +481,37 @@ impl GenerateAsm for koopa::ir::values::FuncArgRef {
         };
         asm.push_str(&instr);
         asm.push_str(&format!("  sw t0, {}(sp)\n", offset));
+    }
+}
+
+impl GenerateAsm for koopa::ir::values::GlobalAlloc {
+    fn generate(&self, asm: &mut String, _: Option<&FunctionData>, ctx: &mut AsmContext) {
+        let id = ctx.id.unwrap();
+        let instr = ctx.program.unwrap().borrow_value(id);
+        let name = instr
+            .name()
+            .as_ref()
+            .unwrap()
+            .trim_start_matches(['@', '%']);
+        println!("Global var alloc: {}: {:?}", name, instr.ty());
+        let size = instr.ty().size();
+        let val = match instr.kind() {
+            ValueKind::GlobalAlloc(alloc) => {
+                let allocator = alloc.init();
+                let init_val = ctx.program.unwrap().borrow_value(allocator);
+                match init_val.kind() {
+                    ValueKind::Integer(i) => format!(".word {}", i.value()),
+                    ValueKind::ZeroInit(_) => format!(".zero {}", size),
+                    _ => unreachable!(),
+                }
+            }
+            _ => unreachable!(),
+        };
+
+        asm.push_str("\n  .data\n");
+        asm.push_str(&format!("  .global {}\n", name));
+        asm.push_str(&format!("{}:\n", name));
+        asm.push_str(&format!("  {}\n", val));
     }
 }
 

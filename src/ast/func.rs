@@ -6,12 +6,11 @@ use super::ctx::*;
 use super::exp::Exp;
 use super::stmt::*;
 use super::symbol::*;
-use super::variable::BType;
+use super::variable::{Decl, VarType};
 
 #[derive(Debug)]
 pub struct CompUnit {
-    pub comp_unit: Option<Box<CompUnit>>,
-    pub func_def: FuncDef,
+    pub global_defs: Vec<GlobalDef>,
 }
 
 impl CompUnit {
@@ -43,16 +42,33 @@ impl CompUnit {
         );
         new_decl("starttime", vec![], Type::get_unit());
         new_decl("stoptime", vec![], Type::get_unit());
-        if let Some(comp_unit) = &self.comp_unit {
-            comp_unit.dump(program, ctx);
+        self.global_defs.iter().for_each(|def| {
+            def.dump(program, ctx);
+        });
+    }
+}
+
+#[derive(Debug)]
+pub enum GlobalDef {
+    Decl(Decl),
+    FuncDef(FuncDef),
+}
+
+impl<'ctx> GenerateAst<'ctx> for GlobalDef {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
+        match self {
+            GlobalDef::Decl(decl) => decl.dump(program, ctx),
+            GlobalDef::FuncDef(func_def) => {
+                func_def.dump(program, ctx);
+                None
+            }
         }
-        self.func_def.dump(program, ctx);
     }
 }
 
 #[derive(Debug)]
 pub struct FuncDef {
-    pub func_type: FuncType,
+    pub func_type: VarType,
     pub ident: String,
     pub params: Vec<FuncFParam>,
     pub block: Block,
@@ -130,23 +146,8 @@ impl FuncDef {
 }
 
 #[derive(Debug)]
-pub enum FuncType {
-    Int,
-    Void,
-}
-
-impl FuncType {
-    pub fn dump(&self) -> Type {
-        match self {
-            FuncType::Int => Type::get_i32(),
-            FuncType::Void => Type::get_unit(),
-        }
-    }
-}
-
-#[derive(Debug)]
 pub struct FuncFParam {
-    pub btype: BType,
+    pub btype: VarType,
     pub ident: String,
 }
 

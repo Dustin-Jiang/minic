@@ -122,7 +122,7 @@ impl Ctx {
 
     pub(in crate::ast) fn new_var(&mut self, name: String, var: Symbol) {
         let is_global = self.is_global();
-        if self.vars.get(&name).is_some() || (is_global && self.funcs.get(&name).is_some()) {
+        if self.vars.get_local(&name).is_some() || (is_global && self.funcs.get(&name).is_some()) {
             panic!("Variable {} is already defined", name);
         }
         self.vars.insert(name, var);

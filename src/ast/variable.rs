@@ -1,3 +1,5 @@
+use std::fmt::format;
+
 use koopa::ir::builder::*;
 use koopa::ir::*;
 
@@ -24,7 +26,7 @@ impl<'ctx> GenerateAst<'ctx> for Decl {
 
 #[derive(Debug)]
 pub struct ConstDecl {
-    pub btype: BType,
+    pub btype: VarType,
     pub const_defs: Vec<ConstDef>,
 }
 
@@ -39,14 +41,38 @@ impl<'ctx> GenerateAst<'ctx> for ConstDecl {
 
 #[derive(Debug)]
 pub struct VarDecl {
-    pub btype: BType,
+    pub btype: VarType,
     pub var_defs: Vec<VarDef>,
 }
 
 impl<'ctx> GenerateAst<'ctx> for VarDecl {
     fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         for var_def in &self.var_defs {
-            var_def.dump(program, ctx);
+            if ctx.is_global() {
+                let init_val = match &var_def.init_val {
+                    Some(InitVal::Exp(exp)) => {
+                        let init_val = exp.eval(&ctx.vars());
+                        program.new_value().integer(init_val)
+                    }
+                    None => program.new_value().zero_init(self.btype.dump()),
+                };
+                let value = program.new_value().global_alloc(init_val);
+                program.set_value_name(value, Some(format!("@{}", var_def.ident)));
+                ctx.new_var(var_def.ident.clone(), Symbol::Var(value));
+            } else {
+                let id = ctx.func_ctx().new_value(program).alloc(Type::get_i32());
+                ctx.func_ctx().push_instrs(program, [id]);
+                ctx.new_var(var_def.ident.clone(), Symbol::Var(id));
+                if let Some(init_val) = &var_def.init_val {
+                    match init_val {
+                        InitVal::Exp(exp) => {
+                            let val_id = exp.dump(program, ctx).unwrap();
+                            let store = ctx.func_ctx().new_value(program).store(val_id, id);
+                            ctx.func_ctx().push_instrs(program, [store]);
+                        }
+                    }
+                }
+            }
         }
         None
     }
@@ -58,38 +84,22 @@ pub struct VarDef {
     pub init_val: Option<InitVal>,
 }
 
-impl<'ctx> GenerateAst<'ctx> for VarDef {
-    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
-        let id = ctx.func_ctx().new_value(program).alloc(Type::get_i32());
-        ctx.func_ctx().push_instrs(program, [id]);
-        ctx.new_var(self.ident.clone(), Symbol::Var(id));
-        if let Some(init_val) = &self.init_val {
-            match init_val {
-                InitVal::Exp(exp) => {
-                    let val_id = exp.dump(program, ctx).unwrap();
-                    let store = ctx.func_ctx().new_value(program).store(val_id, id);
-                    ctx.func_ctx().push_instrs(program, [store]);
-                }
-            }
-        }
-        None
-    }
-}
-
 #[derive(Debug)]
 pub enum InitVal {
     Exp(Exp),
 }
 
 #[derive(Debug)]
-pub enum BType {
+pub enum VarType {
     Int,
+    Void,
 }
 
-impl BType {
+impl VarType {
     pub fn dump(&self) -> Type {
         match self {
-            BType::Int => Type::get_i32(),
+            VarType::Int => Type::get_i32(),
+            VarType::Void => Type::get_unit(),
         }
     }
 }
@@ -101,9 +111,14 @@ pub struct ConstDef {
 }
 
 impl<'ctx> GenerateAst<'ctx> for ConstDef {
-    fn dump(&'ctx self, _: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
+    fn dump(&'ctx self, program: &mut Program, ctx: &'ctx mut Ctx) -> Option<Value> {
         let val = self.const_init_val.eval(&ctx.vars());
         ctx.new_var(self.ident.clone(), Symbol::Const(val));
+        if ctx.is_global() {
+            let value = program.new_value().integer(val);
+            program.new_value().global_alloc(value);
+            program.set_value_name(value, Some(format!("@{}", self.ident)));
+        }
         None
     }
 }

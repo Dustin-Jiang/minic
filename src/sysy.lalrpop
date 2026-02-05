@@ -19,31 +19,32 @@ match {
 
 // 定义 CompUnit, 其返回值类型为 String
 // parser 在解析完成后的行为是返回 FuncDef 的值
-pub CompUnit: CompUnit = <comp_unit: CompUnit?> <func_def: FuncDef> => CompUnit {
-  comp_unit: match comp_unit {
-    None => None,
-    Some(cu) => Some(Box::new(cu)),
-  },
-  func_def
+pub CompUnit: CompUnit = <global_defs: GlobalDef*> => CompUnit {
+  global_defs
 };
+
+GlobalDef: GlobalDef = {
+  <decl: Decl> => GlobalDef::Decl(<>),
+  <func_def: FuncDef> => GlobalDef::FuncDef(<>),
+}
 
 // 同上, 不解释
 FuncDef: FuncDef = {
-  <func_type: FuncType> <ident: Ident> "(" <params: Comma<FuncFParam>> ")" <block: Block> => {
+  <func_type: VarType> <ident: Ident> "(" <params: Comma<FuncFParam>> ")" <block: Block> => {
     FuncDef { <> }
   }
 }
 
 FuncFParam: FuncFParam = {
-  <btype: BType> <ident: Ident> => FuncFParam {
+  <btype: VarType> <ident: Ident> => FuncFParam {
     btype,
     ident,
   }
 }
 
-FuncType: FuncType = {
-  "int" => FuncType::Int,
-  "void" => FuncType::Void,
+VarType: VarType = {
+  "int" => VarType::Int,
+  "void" => VarType::Void,
 }
 
 Block: Block = "{" <items: BlockItem*> "}" => Block { items };
@@ -60,7 +61,7 @@ Decl: Decl = {
 
 LVal: LVal = <ident: Ident> => LVal::Ident(<>);
 
-ConstDecl: ConstDecl = "const" <btype: BType> <const_defs: Comma<ConstDef>> ";" => ConstDecl { <> };
+ConstDecl: ConstDecl = "const" <btype: VarType> <const_defs: Comma<ConstDef>> ";" => ConstDecl { <> };
 
 ConstDef: ConstDef = <ident: Ident> "=" <const_init_val: ConstInitVal> => ConstDef {
   ident: ident,
@@ -71,7 +72,7 @@ ConstInitVal: ConstInitVal = <const_exp: ConstExp> => ConstInitVal::ConstExp(<>)
 
 ConstExp: ConstExp = <exp: Exp> => ConstExp::Exp(<>);
 
-VarDecl: VarDecl = <btype: BType> <var_defs: Comma<VarDef>> ";" => VarDecl { <> };
+VarDecl: VarDecl = <btype: VarType> <var_defs: Comma<VarDef>> ";" => VarDecl { <> };
 
 VarDef: VarDef = {
   <ident: Ident> "=" <init_val: InitVal> => VarDef {
@@ -242,8 +243,6 @@ LOrExp: LOrExp = {
 }
 
 // 一些类型的定义
-
-BType: BType = "int" => BType::Int;
 
 Number: i32 = {
   <num: IntConst> => <>,

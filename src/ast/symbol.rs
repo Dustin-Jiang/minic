@@ -42,6 +42,10 @@ impl SymbolMap {
         None
     }
 
+    pub fn get_local(&self, name: &str) -> Option<&Symbol> {
+        self.map.last().unwrap().get(name)
+    }
+
     pub fn push_scope(&mut self) {
         self.map.push(SymbolTable::new());
     }

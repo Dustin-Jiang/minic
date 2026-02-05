@@ -25,6 +25,8 @@ fn main() -> Result<()> {
     // 读取输入文件
     let input = read_to_string(input)?;
 
+    koopa::ir::Type::set_ptr_size(4);
+
     // 调用 lalrpop 生成的 parser 解析输入文件
     let ast = sysy::CompUnitParser::new().parse(&input).unwrap();
 
@@ -51,7 +53,6 @@ fn output_ir(prog: &koopa::ir::Program, output: &str) -> Result<()> {
 fn output_asm(prog: &koopa::ir::Program, output: &str) -> Result<()> {
     let mut asm = String::new();
     prog.generate(&mut asm, None, &mut asm::AsmContext::new());
-    println!("{}", asm);
     std::fs::write(output, asm)?;
     Ok(())
 }

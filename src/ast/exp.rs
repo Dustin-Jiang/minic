@@ -294,7 +294,7 @@ impl<'ctx> GenerateAst<'ctx> for LAndExp {
                     .func_ctx()
                     .new_value(program)
                     .branch(lhs_cmp, then_bb, end_bb);
-                ctx.func_ctx().push_instrs(program, [br_instr]);
+                ctx.func_ctx().push_instrs(program, [lhs_cmp, br_instr]);
 
                 {
                     ctx.func_ctx().push_bb(then_bb);
@@ -304,7 +304,9 @@ impl<'ctx> GenerateAst<'ctx> for LAndExp {
                             .new_value(program)
                             .binary(BinaryOp::NotEq, rhs, zero);
                     let store_result = ctx.func_ctx().new_value(program).store(rhs_cmp, result);
-                    ctx.func_ctx().push_instrs(program, [rhs_cmp, store_result]);
+                    let jump = ctx.func_ctx().new_value(program).jump(end_bb);
+                    ctx.func_ctx()
+                        .push_instrs(program, [rhs_cmp, store_result, jump]);
                 }
                 {
                     ctx.func_ctx().push_bb(end_bb);
@@ -349,7 +351,7 @@ impl<'ctx> GenerateAst<'ctx> for LOrExp {
                     .func_ctx()
                     .new_value(program)
                     .branch(lhs_cmp, then_block, end_block);
-                ctx.func_ctx().push_instrs(program, [br_instr]);
+                ctx.func_ctx().push_instrs(program, [lhs_cmp, br_instr]);
 
                 {
                     ctx.func_ctx().push_bb(then_block);
@@ -359,7 +361,9 @@ impl<'ctx> GenerateAst<'ctx> for LOrExp {
                             .new_value(program)
                             .binary(BinaryOp::NotEq, rhs, zero);
                     let store_result = ctx.func_ctx().new_value(program).store(rhs_cmp, result);
-                    ctx.func_ctx().push_instrs(program, [rhs_cmp, store_result]);
+                    let jump = ctx.func_ctx().new_value(program).jump(end_block);
+                    ctx.func_ctx()
+                        .push_instrs(program, [rhs_cmp, store_result, jump]);
                 }
                 {
                     ctx.func_ctx().push_bb(end_block);
